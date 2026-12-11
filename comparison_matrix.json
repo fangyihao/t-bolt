@@ -1,0 +1,2515 @@
+{
+  "schema_version": 4,
+  "description": "Unified T-BOLT experiment manifest: literature calibration candidates, budget/depth sweeps and ablations with explicit shared primary budgets and targeted compute checks. Targets are not certified resource matches.",
+  "reference_run": "dense_reference",
+  "categories": [
+    {
+      "id": "c075_p050",
+      "compute_target": 0.75,
+      "active_decoder_parameter_ratio_target": 0.5,
+      "relative_tolerance": 0.05,
+      "excluded_methods": [
+        {
+          "method": "ponderlm3",
+          "reason": "The native port visits the full decoder for every token; its policy active-parameter ratio is 1. Lower targets need an additional backbone reduction, not supplied here."
+        }
+      ]
+    },
+    {
+      "id": "c100_p075",
+      "compute_target": 1.0,
+      "active_decoder_parameter_ratio_target": 0.75,
+      "relative_tolerance": 0.05,
+      "excluded_methods": [
+        {
+          "method": "ponderlm3",
+          "reason": "The native port visits the full decoder for every token; its policy active-parameter ratio is 1. Lower targets need an additional backbone reduction, not supplied here."
+        }
+      ]
+    },
+    {
+      "id": "c150_p100",
+      "compute_target": 1.5,
+      "active_decoder_parameter_ratio_target": 1.0,
+      "relative_tolerance": 0.05,
+      "excluded_methods": []
+    }
+  ],
+  "runs": [
+    {
+      "name": "dense_reference",
+      "method": "dense",
+      "max_executions": 1,
+      "role": "shared_dense_reference",
+      "suite": "baselines",
+      "group": "A",
+      "run_name": "baseline_dense_reference"
+    },
+    {
+      "name": "tbolt_c075_p050",
+      "method": "tbolt",
+      "category": "c075_p050",
+      "max_executions": 8,
+      "compute_budget_ratio": 0.75,
+      "parameter_budget_ratio": 0.5,
+      "role": "uncalibrated_candidate",
+      "suite": "baselines",
+      "group": "A",
+      "run_name": "compare_tbolt_c075_p050"
+    },
+    {
+      "name": "mor_c075_p050",
+      "method": "mor",
+      "max_executions": 2,
+      "options": {
+        "mor_balance_weight": 0.1,
+        "core_layers": 0,
+        "mor_router_type": "linear",
+        "mor_router_function": "softmax",
+        "mor_gating": "weighted",
+        "mor_gate_scale": 1.0,
+        "mor_z_loss_weight": 1e-05,
+        "mor_balancing": "loss",
+        "mor_warmup_steps": 0,
+        "mor_retained_block_fraction": 0.5,
+        "mor_boundary_fraction": 0.0
+      },
+      "category": "c075_p050",
+      "role": "uncalibrated_candidate",
+      "suite": "baselines",
+      "group": "A",
+      "run_name": "port_mor_c075_p050"
+    },
+    {
+      "name": "anira_c075_p050",
+      "method": "anira",
+      "max_executions": 2,
+      "options": {
+        "anira_variant": "early",
+        "compute_regularizer": 0.1,
+        "prior_base": 2.0,
+        "retained_decoder_fraction": 0.5,
+        "anira_router_init": "auto",
+        "anira_routing_precision": "float32",
+        "anira_kl_mask": "valid",
+        "anira_weight_sharing": true,
+        "anira_prior_compute_target": 0.75
+      },
+      "category": "c075_p050",
+      "role": "uncalibrated_candidate",
+      "suite": "baselines",
+      "group": "A",
+      "run_name": "port_anira_c075_p050"
+    },
+    {
+      "name": "buddy_c075_p050",
+      "method": "buddy",
+      "max_executions": 1,
+      "options": {
+        "buddy_budget": 0.5,
+        "buddy_training_budgets": [
+          0.5,
+          0.625,
+          0.75,
+          0.875,
+          1.0
+        ],
+        "buddy_routing": "request"
+      },
+      "category": "c075_p050",
+      "role": "active_budget_control",
+      "suite": "baselines",
+      "group": "A",
+      "run_name": "port_buddy_c075_p050"
+    },
+    {
+      "name": "tloopformer_c075_p050",
+      "method": "tloopformer",
+      "max_executions": 3,
+      "options": {
+        "shortcut_weight": 0.1,
+        "alignment_weight": 0.1,
+        "retained_decoder_fraction": 0.5,
+        "tloop_routing": "token_choice",
+        "tloop_router_type": "linear",
+        "tloop_router_gradient": "hard",
+        "prelude_layers": 0,
+        "coda_layers": 0,
+        "core_layers": 0,
+        "tloop_control_precision": "float32",
+        "tloop_modulation_init": "auto"
+      },
+      "category": "c075_p050",
+      "role": "uncalibrated_candidate",
+      "suite": "baselines",
+      "group": "A",
+      "run_name": "port_tloopformer_c075_p050"
+    },
+    {
+      "name": "xmod_c075_p050",
+      "method": "xmod",
+      "max_executions": 1,
+      "options": {
+        "capacity": 0.25,
+        "dense_prefix": 4,
+        "sparse_span": 4,
+        "routing_aux_weight": 0.0001,
+        "balance_strength": 1.0,
+        "xmod_router_init_std": 0.006,
+        "xmod_layer_types": null,
+        "xmod_precision": "source",
+        "xmod_training_active_fraction": 0.5
+      },
+      "category": "c075_p050",
+      "role": "active_budget_control",
+      "suite": "baselines",
+      "group": "A",
+      "run_name": "port_xmod_c075_p050"
+    },
+    {
+      "name": "tbolt_c100_p075",
+      "method": "tbolt",
+      "category": "c100_p075",
+      "max_executions": 8,
+      "compute_budget_ratio": 1.0,
+      "parameter_budget_ratio": 0.75,
+      "role": "uncalibrated_candidate",
+      "suite": "baselines",
+      "group": "A",
+      "run_name": "compare_tbolt_c100_p075"
+    },
+    {
+      "name": "mor_c100_p075",
+      "method": "mor",
+      "max_executions": 2,
+      "options": {
+        "mor_balance_weight": 0.1,
+        "core_layers": 0,
+        "mor_router_type": "linear",
+        "mor_router_function": "softmax",
+        "mor_gating": "weighted",
+        "mor_gate_scale": 1.0,
+        "mor_z_loss_weight": 1e-05,
+        "mor_balancing": "loss",
+        "mor_warmup_steps": 0,
+        "mor_retained_block_fraction": 0.75,
+        "mor_boundary_fraction": 0.25
+      },
+      "category": "c100_p075",
+      "role": "uncalibrated_candidate",
+      "suite": "baselines",
+      "group": "A",
+      "run_name": "port_mor_c100_p075"
+    },
+    {
+      "name": "anira_c100_p075",
+      "method": "anira",
+      "max_executions": 2,
+      "options": {
+        "anira_variant": "early",
+        "compute_regularizer": 0.03,
+        "prior_base": 2.0,
+        "retained_decoder_fraction": 0.75,
+        "anira_router_init": "auto",
+        "anira_routing_precision": "float32",
+        "anira_kl_mask": "valid",
+        "anira_weight_sharing": true,
+        "anira_prior_compute_target": 1.0
+      },
+      "category": "c100_p075",
+      "role": "uncalibrated_candidate",
+      "suite": "baselines",
+      "group": "A",
+      "run_name": "port_anira_c100_p075"
+    },
+    {
+      "name": "buddy_c100_p075",
+      "method": "buddy",
+      "max_executions": 1,
+      "options": {
+        "buddy_budget": 0.75,
+        "buddy_training_budgets": [
+          0.5,
+          0.625,
+          0.75,
+          0.875,
+          1.0
+        ],
+        "buddy_routing": "request"
+      },
+      "category": "c100_p075",
+      "role": "active_budget_control",
+      "suite": "baselines",
+      "group": "A",
+      "run_name": "port_buddy_c100_p075"
+    },
+    {
+      "name": "tloopformer_c100_p075",
+      "method": "tloopformer",
+      "max_executions": 3,
+      "options": {
+        "shortcut_weight": 0.1,
+        "alignment_weight": 0.1,
+        "retained_decoder_fraction": 0.75,
+        "tloop_routing": "token_choice",
+        "tloop_router_type": "linear",
+        "tloop_router_gradient": "hard",
+        "prelude_layers": 0,
+        "coda_layers": 0,
+        "core_layers": 0,
+        "tloop_control_precision": "float32",
+        "tloop_modulation_init": "auto"
+      },
+      "category": "c100_p075",
+      "role": "uncalibrated_candidate",
+      "suite": "baselines",
+      "group": "A",
+      "run_name": "port_tloopformer_c100_p075"
+    },
+    {
+      "name": "xmod_c100_p075",
+      "method": "xmod",
+      "max_executions": 1,
+      "options": {
+        "capacity": 0.625,
+        "dense_prefix": 4,
+        "sparse_span": 4,
+        "routing_aux_weight": 0.0001,
+        "balance_strength": 1.0,
+        "xmod_router_init_std": 0.006,
+        "xmod_layer_types": null,
+        "xmod_precision": "source",
+        "xmod_training_active_fraction": 0.75
+      },
+      "category": "c100_p075",
+      "role": "active_budget_control",
+      "suite": "baselines",
+      "group": "A",
+      "run_name": "port_xmod_c100_p075"
+    },
+    {
+      "name": "tbolt_c150_p100",
+      "method": "tbolt",
+      "category": "c150_p100",
+      "max_executions": 8,
+      "compute_budget_ratio": 1.5,
+      "parameter_budget_ratio": 1.0,
+      "role": "uncalibrated_candidate",
+      "suite": "baselines",
+      "group": "A",
+      "run_name": "compare_tbolt_c150_p100"
+    },
+    {
+      "name": "mor_c150_p100",
+      "method": "mor",
+      "max_executions": 2,
+      "options": {
+        "mor_balance_weight": 0.1,
+        "core_layers": 0,
+        "mor_router_type": "linear",
+        "mor_router_function": "softmax",
+        "mor_gating": "weighted",
+        "mor_gate_scale": 1.0,
+        "mor_z_loss_weight": 1e-05,
+        "mor_balancing": "loss",
+        "mor_warmup_steps": 0,
+        "mor_retained_block_fraction": 1.0,
+        "mor_boundary_fraction": 0.0
+      },
+      "category": "c150_p100",
+      "role": "uncalibrated_candidate",
+      "suite": "baselines",
+      "group": "A",
+      "run_name": "port_mor_c150_p100"
+    },
+    {
+      "name": "anira_c150_p100",
+      "method": "anira",
+      "max_executions": 2,
+      "options": {
+        "anira_variant": "early",
+        "compute_regularizer": 0.01,
+        "prior_base": 2.0,
+        "retained_decoder_fraction": 1.0,
+        "anira_router_init": "auto",
+        "anira_routing_precision": "float32",
+        "anira_kl_mask": "valid",
+        "anira_weight_sharing": true,
+        "anira_prior_compute_target": 1.5
+      },
+      "category": "c150_p100",
+      "role": "uncalibrated_candidate",
+      "suite": "baselines",
+      "group": "A",
+      "run_name": "port_anira_c150_p100"
+    },
+    {
+      "name": "ponderlm3_c150_p100",
+      "method": "ponderlm3",
+      "max_executions": 4,
+      "options": {
+        "ponder_steps": 1,
+        "jacobi_iterations": 3,
+        "ponder_penalty": 0.1,
+        "halt_threshold": 0.0001,
+        "random_jacobi_iterations": true,
+        "ponder_embedding_scale": "auto",
+        "ponder_eval_mode": "cached",
+        "ponder_attention": "bias",
+        "ponder_penalty_population": "supervised",
+        "ponder_penalty_reduction": "global",
+        "ponder_penalty_rounding": "floor",
+        "ponder_warmup_mask": "router"
+      },
+      "category": "c150_p100",
+      "role": "uncalibrated_candidate",
+      "suite": "baselines",
+      "group": "A",
+      "run_name": "port_ponderlm3_c150_p100"
+    },
+    {
+      "name": "buddy_c150_p100",
+      "method": "buddy",
+      "max_executions": 1,
+      "options": {
+        "buddy_budget": 1.0,
+        "buddy_training_budgets": [
+          0.5,
+          0.625,
+          0.75,
+          0.875,
+          1.0
+        ],
+        "buddy_routing": "request"
+      },
+      "category": "c150_p100",
+      "role": "active_budget_control",
+      "suite": "baselines",
+      "group": "A",
+      "run_name": "port_buddy_c150_p100"
+    },
+    {
+      "name": "tloopformer_c150_p100",
+      "method": "tloopformer",
+      "max_executions": 3,
+      "options": {
+        "shortcut_weight": 0.1,
+        "alignment_weight": 0.1,
+        "retained_decoder_fraction": 1.0,
+        "tloop_routing": "token_choice",
+        "tloop_router_type": "linear",
+        "tloop_router_gradient": "hard",
+        "prelude_layers": 0,
+        "coda_layers": 0,
+        "core_layers": 0,
+        "tloop_control_precision": "float32",
+        "tloop_modulation_init": "auto"
+      },
+      "category": "c150_p100",
+      "role": "uncalibrated_candidate",
+      "suite": "baselines",
+      "group": "A",
+      "run_name": "port_tloopformer_c150_p100"
+    },
+    {
+      "name": "xmod_c150_p100",
+      "method": "xmod",
+      "max_executions": 1,
+      "options": {
+        "capacity": 1.0,
+        "dense_prefix": 4,
+        "sparse_span": 4,
+        "routing_aux_weight": 0.0001,
+        "balance_strength": 1.0,
+        "xmod_router_init_std": 0.006,
+        "xmod_layer_types": null,
+        "xmod_precision": "source",
+        "xmod_training_active_fraction": 1.0
+      },
+      "category": "c150_p100",
+      "role": "active_budget_control",
+      "suite": "baselines",
+      "group": "A",
+      "run_name": "port_xmod_c150_p100"
+    },
+    {
+      "name": "budget_c050_p050",
+      "run_name": "budget_c050_p050",
+      "method": "tbolt",
+      "suite": "tbolt",
+      "group": "B",
+      "max_executions": 8,
+      "overrides": {
+        "compute_budget_ratio": 0.5,
+        "parameter_budget_ratio": 0.5,
+        "recursive_residual_scaling": "learnable_rezero"
+      },
+      "role": "ablation"
+    },
+    {
+      "name": "budget_c075_p050",
+      "run_name": "budget_c075_p050",
+      "method": "tbolt",
+      "suite": "tbolt",
+      "group": "B",
+      "max_executions": 8,
+      "overrides": {
+        "compute_budget_ratio": 0.75,
+        "parameter_budget_ratio": 0.5,
+        "recursive_residual_scaling": "learnable_rezero"
+      },
+      "role": "ablation"
+    },
+    {
+      "name": "budget_c075_p075",
+      "run_name": "budget_c075_p075",
+      "method": "tbolt",
+      "suite": "tbolt",
+      "group": "B",
+      "max_executions": 8,
+      "overrides": {
+        "compute_budget_ratio": 0.75,
+        "parameter_budget_ratio": 0.75,
+        "recursive_residual_scaling": "learnable_rezero"
+      },
+      "role": "ablation"
+    },
+    {
+      "name": "budget_c100_p050",
+      "run_name": "budget_c100_p050",
+      "method": "tbolt",
+      "suite": "tbolt",
+      "group": "B",
+      "max_executions": 8,
+      "overrides": {
+        "compute_budget_ratio": 1.0,
+        "parameter_budget_ratio": 0.5,
+        "recursive_residual_scaling": "learnable_rezero"
+      },
+      "role": "ablation"
+    },
+    {
+      "name": "budget_c100_p075",
+      "run_name": "budget_c100_p075",
+      "method": "tbolt",
+      "suite": "tbolt",
+      "group": "B",
+      "max_executions": 8,
+      "overrides": {
+        "compute_budget_ratio": 1.0,
+        "parameter_budget_ratio": 0.75,
+        "recursive_residual_scaling": "learnable_rezero"
+      },
+      "role": "ablation"
+    },
+    {
+      "name": "budget_c100_p100",
+      "run_name": "budget_c100_p100",
+      "method": "tbolt",
+      "suite": "tbolt",
+      "group": "B",
+      "max_executions": 8,
+      "overrides": {
+        "compute_budget_ratio": 1.0,
+        "parameter_budget_ratio": 1.0,
+        "recursive_residual_scaling": "learnable_rezero"
+      },
+      "role": "ablation"
+    },
+    {
+      "name": "budget_c125_p050",
+      "run_name": "budget_c125_p050",
+      "method": "tbolt",
+      "suite": "tbolt",
+      "group": "B",
+      "max_executions": 8,
+      "overrides": {
+        "compute_budget_ratio": 1.25,
+        "parameter_budget_ratio": 0.5,
+        "recursive_residual_scaling": "learnable_rezero"
+      },
+      "role": "ablation"
+    },
+    {
+      "name": "budget_c125_p075",
+      "run_name": "budget_c125_p075",
+      "method": "tbolt",
+      "suite": "tbolt",
+      "group": "B",
+      "max_executions": 8,
+      "overrides": {
+        "compute_budget_ratio": 1.25,
+        "parameter_budget_ratio": 0.75,
+        "recursive_residual_scaling": "learnable_rezero"
+      },
+      "role": "ablation"
+    },
+    {
+      "name": "budget_c125_p100",
+      "run_name": "budget_c125_p100",
+      "method": "tbolt",
+      "suite": "tbolt",
+      "group": "B",
+      "max_executions": 8,
+      "overrides": {
+        "compute_budget_ratio": 1.25,
+        "parameter_budget_ratio": 1.0,
+        "recursive_residual_scaling": "learnable_rezero"
+      },
+      "role": "ablation"
+    },
+    {
+      "name": "budget_c150_p075",
+      "run_name": "budget_c150_p075",
+      "method": "tbolt",
+      "suite": "tbolt",
+      "group": "B",
+      "max_executions": 8,
+      "overrides": {
+        "compute_budget_ratio": 1.5,
+        "parameter_budget_ratio": 0.75,
+        "recursive_residual_scaling": "learnable_rezero"
+      },
+      "role": "ablation"
+    },
+    {
+      "name": "budget_c150_p100",
+      "run_name": "budget_c150_p100",
+      "method": "tbolt",
+      "suite": "tbolt",
+      "group": "B",
+      "max_executions": 8,
+      "overrides": {
+        "compute_budget_ratio": 1.5,
+        "parameter_budget_ratio": 1.0,
+        "recursive_residual_scaling": "learnable_rezero"
+      },
+      "role": "ablation"
+    },
+    {
+      "name": "budget_c175_p100",
+      "run_name": "budget_c175_p100",
+      "method": "tbolt",
+      "suite": "tbolt",
+      "group": "B",
+      "max_executions": 8,
+      "overrides": {
+        "compute_budget_ratio": 1.75,
+        "parameter_budget_ratio": 1.0,
+        "recursive_residual_scaling": "learnable_rezero"
+      },
+      "role": "ablation"
+    },
+    {
+      "name": "depth_k1",
+      "run_name": "depth_k1",
+      "method": "tbolt",
+      "suite": "tbolt",
+      "group": "C",
+      "max_executions": 1,
+      "overrides": {
+        "compute_budget_ratio": 0.75,
+        "parameter_budget_ratio": 0.75,
+        "recursive_residual_scaling": "learnable_rezero"
+      },
+      "role": "ablation",
+      "options": {}
+    },
+    {
+      "name": "depth_k2",
+      "run_name": "depth_k2",
+      "method": "tbolt",
+      "suite": "tbolt",
+      "group": "C",
+      "max_executions": 2,
+      "overrides": {
+        "compute_budget_ratio": 0.75,
+        "parameter_budget_ratio": 0.5,
+        "recursive_residual_scaling": "learnable_rezero"
+      },
+      "role": "ablation",
+      "options": {}
+    },
+    {
+      "name": "depth_k4",
+      "run_name": "depth_k4",
+      "method": "tbolt",
+      "suite": "tbolt",
+      "group": "C",
+      "max_executions": 4,
+      "overrides": {
+        "compute_budget_ratio": 0.75,
+        "parameter_budget_ratio": 0.5,
+        "recursive_residual_scaling": "learnable_rezero"
+      },
+      "role": "ablation",
+      "options": {}
+    },
+    {
+      "name": "depth_k8",
+      "run_name": "depth_k8",
+      "method": "tbolt",
+      "suite": "tbolt",
+      "group": "C",
+      "max_executions": 8,
+      "overrides": {
+        "compute_budget_ratio": 0.75,
+        "parameter_budget_ratio": 0.5,
+        "recursive_residual_scaling": "learnable_rezero"
+      },
+      "role": "ablation",
+      "options": {}
+    },
+    {
+      "name": "stability_none_c150_p075",
+      "run_name": "stability_none_c150_p075",
+      "method": "tbolt",
+      "suite": "tbolt",
+      "group": "D",
+      "max_executions": 8,
+      "overrides": {
+        "recursive_residual_scaling": "none",
+        "compute_budget_ratio": 1.5,
+        "parameter_budget_ratio": 0.75
+      },
+      "role": "ablation",
+      "compute_budget_ratio": 1.5,
+      "parameter_budget_ratio": 0.75
+    },
+    {
+      "name": "stability_uniform_c150_p075",
+      "run_name": "stability_uniform_c150_p075",
+      "method": "tbolt",
+      "suite": "tbolt",
+      "group": "D",
+      "max_executions": 8,
+      "overrides": {
+        "recursive_residual_scaling": "uniform",
+        "recursive_residual_scale_budget": 1.0,
+        "compute_budget_ratio": 1.5,
+        "parameter_budget_ratio": 0.75
+      },
+      "role": "ablation",
+      "compute_budget_ratio": 1.5,
+      "parameter_budget_ratio": 0.75
+    },
+    {
+      "name": "stability_normalized_power_c150_p075",
+      "run_name": "stability_normalized_power_c150_p075",
+      "method": "tbolt",
+      "suite": "tbolt",
+      "group": "D",
+      "max_executions": 8,
+      "overrides": {
+        "recursive_residual_scaling": "normalized_power",
+        "recursive_residual_scale_budget": 1.0,
+        "recursive_residual_scale_exponent": 1.0,
+        "compute_budget_ratio": 1.5,
+        "parameter_budget_ratio": 0.75
+      },
+      "role": "ablation",
+      "compute_budget_ratio": 1.5,
+      "parameter_budget_ratio": 0.75
+    },
+    {
+      "name": "stability_learnable_rezero_c150_p075",
+      "run_name": "stability_learnable_rezero_c150_p075",
+      "method": "tbolt",
+      "suite": "tbolt",
+      "group": "D",
+      "max_executions": 8,
+      "overrides": {
+        "recursive_residual_scaling": "learnable_rezero",
+        "recursive_residual_learnable_init": 0.0,
+        "compute_budget_ratio": 1.5,
+        "parameter_budget_ratio": 0.75
+      },
+      "role": "ablation",
+      "compute_budget_ratio": 1.5,
+      "parameter_budget_ratio": 0.75
+    },
+    {
+      "name": "stability_none_c225_p075",
+      "run_name": "stability_none_c225_p075",
+      "method": "tbolt",
+      "suite": "tbolt",
+      "group": "D",
+      "max_executions": 8,
+      "overrides": {
+        "recursive_residual_scaling": "none",
+        "compute_budget_ratio": 2.25,
+        "parameter_budget_ratio": 0.75
+      },
+      "role": "ablation",
+      "compute_budget_ratio": 2.25,
+      "parameter_budget_ratio": 0.75
+    },
+    {
+      "name": "stability_uniform_c225_p075",
+      "run_name": "stability_uniform_c225_p075",
+      "method": "tbolt",
+      "suite": "tbolt",
+      "group": "D",
+      "max_executions": 8,
+      "overrides": {
+        "recursive_residual_scaling": "uniform",
+        "recursive_residual_scale_budget": 1.0,
+        "compute_budget_ratio": 2.25,
+        "parameter_budget_ratio": 0.75
+      },
+      "role": "ablation",
+      "compute_budget_ratio": 2.25,
+      "parameter_budget_ratio": 0.75
+    },
+    {
+      "name": "stability_normalized_power_c225_p075",
+      "run_name": "stability_normalized_power_c225_p075",
+      "method": "tbolt",
+      "suite": "tbolt",
+      "group": "D",
+      "max_executions": 8,
+      "overrides": {
+        "recursive_residual_scaling": "normalized_power",
+        "recursive_residual_scale_budget": 1.0,
+        "recursive_residual_scale_exponent": 1.0,
+        "compute_budget_ratio": 2.25,
+        "parameter_budget_ratio": 0.75
+      },
+      "role": "ablation",
+      "compute_budget_ratio": 2.25,
+      "parameter_budget_ratio": 0.75
+    },
+    {
+      "name": "stability_learnable_rezero_c225_p075",
+      "run_name": "stability_learnable_rezero_c225_p075",
+      "method": "tbolt",
+      "suite": "tbolt",
+      "group": "D",
+      "max_executions": 8,
+      "overrides": {
+        "recursive_residual_scaling": "learnable_rezero",
+        "recursive_residual_learnable_init": 0.0,
+        "compute_budget_ratio": 2.25,
+        "parameter_budget_ratio": 0.75
+      },
+      "role": "ablation",
+      "compute_budget_ratio": 2.25,
+      "parameter_budget_ratio": 0.75
+    },
+    {
+      "name": "dmu_eta0_c150_p075",
+      "run_name": "dmu_eta0_c150_p075",
+      "method": "tbolt",
+      "suite": "tbolt",
+      "group": "E",
+      "max_executions": 8,
+      "overrides": {
+        "marginal_utility_decay_exponent": 0.0,
+        "compute_budget_ratio": 1.5,
+        "parameter_budget_ratio": 0.75
+      },
+      "role": "ablation",
+      "compute_budget_ratio": 1.5,
+      "parameter_budget_ratio": 0.75,
+      "options": {}
+    },
+    {
+      "name": "dmu_eta05_c150_p075",
+      "run_name": "dmu_eta05_c150_p075",
+      "method": "tbolt",
+      "suite": "tbolt",
+      "group": "E",
+      "max_executions": 8,
+      "overrides": {
+        "marginal_utility_decay_exponent": 0.5,
+        "compute_budget_ratio": 1.5,
+        "parameter_budget_ratio": 0.75
+      },
+      "role": "ablation",
+      "compute_budget_ratio": 1.5,
+      "parameter_budget_ratio": 0.75,
+      "options": {}
+    },
+    {
+      "name": "dmu_eta1_c150_p075",
+      "run_name": "dmu_eta1_c150_p075",
+      "method": "tbolt",
+      "suite": "tbolt",
+      "group": "E",
+      "max_executions": 8,
+      "overrides": {
+        "marginal_utility_decay_exponent": 1.0,
+        "compute_budget_ratio": 1.5,
+        "parameter_budget_ratio": 0.75
+      },
+      "role": "ablation",
+      "compute_budget_ratio": 1.5,
+      "parameter_budget_ratio": 0.75,
+      "options": {}
+    },
+    {
+      "name": "dmu_eta2_c150_p075",
+      "run_name": "dmu_eta2_c150_p075",
+      "method": "tbolt",
+      "suite": "tbolt",
+      "group": "E",
+      "max_executions": 8,
+      "overrides": {
+        "marginal_utility_decay_exponent": 2.0,
+        "compute_budget_ratio": 1.5,
+        "parameter_budget_ratio": 0.75
+      },
+      "role": "ablation",
+      "compute_budget_ratio": 1.5,
+      "parameter_budget_ratio": 0.75,
+      "options": {}
+    },
+    {
+      "name": "dmu_eta0_c225_p075",
+      "run_name": "dmu_eta0_c225_p075",
+      "method": "tbolt",
+      "suite": "tbolt",
+      "group": "E",
+      "max_executions": 8,
+      "overrides": {
+        "marginal_utility_decay_exponent": 0.0,
+        "compute_budget_ratio": 2.25,
+        "parameter_budget_ratio": 0.75
+      },
+      "role": "ablation",
+      "compute_budget_ratio": 2.25,
+      "parameter_budget_ratio": 0.75,
+      "options": {}
+    },
+    {
+      "name": "dmu_eta05_c225_p075",
+      "run_name": "dmu_eta05_c225_p075",
+      "method": "tbolt",
+      "suite": "tbolt",
+      "group": "E",
+      "max_executions": 8,
+      "overrides": {
+        "marginal_utility_decay_exponent": 0.5,
+        "compute_budget_ratio": 2.25,
+        "parameter_budget_ratio": 0.75
+      },
+      "role": "ablation",
+      "compute_budget_ratio": 2.25,
+      "parameter_budget_ratio": 0.75,
+      "options": {}
+    },
+    {
+      "name": "dmu_eta1_c225_p075",
+      "run_name": "dmu_eta1_c225_p075",
+      "method": "tbolt",
+      "suite": "tbolt",
+      "group": "E",
+      "max_executions": 8,
+      "overrides": {
+        "marginal_utility_decay_exponent": 1.0,
+        "compute_budget_ratio": 2.25,
+        "parameter_budget_ratio": 0.75
+      },
+      "role": "ablation",
+      "compute_budget_ratio": 2.25,
+      "parameter_budget_ratio": 0.75,
+      "options": {}
+    },
+    {
+      "name": "dmu_eta2_c225_p075",
+      "run_name": "dmu_eta2_c225_p075",
+      "method": "tbolt",
+      "suite": "tbolt",
+      "group": "E",
+      "max_executions": 8,
+      "overrides": {
+        "marginal_utility_decay_exponent": 2.0,
+        "compute_budget_ratio": 2.25,
+        "parameter_budget_ratio": 0.75
+      },
+      "role": "ablation",
+      "compute_budget_ratio": 2.25,
+      "parameter_budget_ratio": 0.75,
+      "options": {}
+    },
+    {
+      "name": "ablation_full_c150_p075",
+      "run_name": "ablation_full_c150_p075",
+      "method": "tbolt",
+      "suite": "tbolt",
+      "group": "F",
+      "max_executions": 8,
+      "role": "ablation_control",
+      "compute_budget_ratio": 1.5,
+      "parameter_budget_ratio": 0.75,
+      "overrides": {
+        "compute_budget_ratio": 1.5,
+        "parameter_budget_ratio": 0.75
+      },
+      "options": {}
+    },
+    {
+      "name": "ablation_no_tgr_c150_p075",
+      "run_name": "ablation_no_tgr_c150_p075",
+      "method": "tbolt",
+      "suite": "tbolt",
+      "group": "F",
+      "max_executions": 8,
+      "overrides": {
+        "teacher_routing_weight": 0,
+        "compute_budget_ratio": 1.5,
+        "parameter_budget_ratio": 0.75
+      },
+      "role": "ablation",
+      "compute_budget_ratio": 1.5,
+      "parameter_budget_ratio": 0.75,
+      "options": {
+        "teacher_update": "fixed",
+        "teacher_routing_weight": 0.0
+      }
+    },
+    {
+      "name": "ablation_no_survival_consistency_c150_p075",
+      "run_name": "ablation_no_survival_consistency_c150_p075",
+      "method": "tbolt",
+      "suite": "tbolt",
+      "group": "F",
+      "max_executions": 8,
+      "overrides": {
+        "survival_consistency_weight": 0,
+        "compute_budget_ratio": 1.5,
+        "parameter_budget_ratio": 0.75
+      },
+      "role": "ablation",
+      "compute_budget_ratio": 1.5,
+      "parameter_budget_ratio": 0.75,
+      "options": {}
+    },
+    {
+      "name": "ablation_full_c100_p075",
+      "run_name": "ablation_full_c100_p075",
+      "method": "tbolt",
+      "suite": "tbolt",
+      "group": "F",
+      "max_executions": 8,
+      "role": "ablation_control",
+      "compute_budget_ratio": 1.0,
+      "parameter_budget_ratio": 0.75,
+      "overrides": {
+        "compute_budget_ratio": 1.0,
+        "parameter_budget_ratio": 0.75
+      },
+      "options": {}
+    },
+    {
+      "name": "ablation_no_tgr_c100_p075",
+      "run_name": "ablation_no_tgr_c100_p075",
+      "method": "tbolt",
+      "suite": "tbolt",
+      "group": "F",
+      "max_executions": 8,
+      "overrides": {
+        "teacher_routing_weight": 0,
+        "compute_budget_ratio": 1.0,
+        "parameter_budget_ratio": 0.75
+      },
+      "role": "ablation",
+      "compute_budget_ratio": 1.0,
+      "parameter_budget_ratio": 0.75,
+      "options": {
+        "teacher_update": "fixed",
+        "teacher_routing_weight": 0.0
+      }
+    },
+    {
+      "name": "ablation_no_survival_consistency_c100_p075",
+      "run_name": "ablation_no_survival_consistency_c100_p075",
+      "method": "tbolt",
+      "suite": "tbolt",
+      "group": "F",
+      "max_executions": 8,
+      "overrides": {
+        "survival_consistency_weight": 0,
+        "compute_budget_ratio": 1.0,
+        "parameter_budget_ratio": 0.75
+      },
+      "role": "ablation",
+      "compute_budget_ratio": 1.0,
+      "parameter_budget_ratio": 0.75,
+      "options": {}
+    },
+    {
+      "name": "entropy_w0_c150_p075",
+      "run_name": "entropy_w0_c150_p075",
+      "method": "tbolt",
+      "suite": "tbolt",
+      "group": "G",
+      "max_executions": 8,
+      "overrides": {
+        "entropy_weight": 0.0,
+        "compute_budget_ratio": 1.5,
+        "parameter_budget_ratio": 0.75
+      },
+      "role": "ablation",
+      "compute_budget_ratio": 1.5,
+      "parameter_budget_ratio": 0.75
+    },
+    {
+      "name": "entropy_w0001_c150_p075",
+      "run_name": "entropy_w0001_c150_p075",
+      "method": "tbolt",
+      "suite": "tbolt",
+      "group": "G",
+      "max_executions": 8,
+      "overrides": {
+        "entropy_weight": 0.001,
+        "compute_budget_ratio": 1.5,
+        "parameter_budget_ratio": 0.75
+      },
+      "role": "ablation",
+      "compute_budget_ratio": 1.5,
+      "parameter_budget_ratio": 0.75
+    },
+    {
+      "name": "entropy_w001_c150_p075",
+      "run_name": "entropy_w001_c150_p075",
+      "method": "tbolt",
+      "suite": "tbolt",
+      "group": "G",
+      "max_executions": 8,
+      "overrides": {
+        "entropy_weight": 0.01,
+        "compute_budget_ratio": 1.5,
+        "parameter_budget_ratio": 0.75
+      },
+      "role": "ablation",
+      "compute_budget_ratio": 1.5,
+      "parameter_budget_ratio": 0.75
+    },
+    {
+      "name": "entropy_w005_c150_p075",
+      "run_name": "entropy_w005_c150_p075",
+      "method": "tbolt",
+      "suite": "tbolt",
+      "group": "G",
+      "max_executions": 8,
+      "overrides": {
+        "entropy_weight": 0.05,
+        "compute_budget_ratio": 1.5,
+        "parameter_budget_ratio": 0.75
+      },
+      "role": "ablation",
+      "compute_budget_ratio": 1.5,
+      "parameter_budget_ratio": 0.75
+    },
+    {
+      "name": "entropy_w0_c100_p075",
+      "run_name": "entropy_w0_c100_p075",
+      "method": "tbolt",
+      "suite": "tbolt",
+      "group": "G",
+      "max_executions": 8,
+      "overrides": {
+        "entropy_weight": 0.0,
+        "compute_budget_ratio": 1.0,
+        "parameter_budget_ratio": 0.75
+      },
+      "role": "ablation",
+      "compute_budget_ratio": 1.0,
+      "parameter_budget_ratio": 0.75
+    },
+    {
+      "name": "entropy_w0001_c100_p075",
+      "run_name": "entropy_w0001_c100_p075",
+      "method": "tbolt",
+      "suite": "tbolt",
+      "group": "G",
+      "max_executions": 8,
+      "overrides": {
+        "entropy_weight": 0.001,
+        "compute_budget_ratio": 1.0,
+        "parameter_budget_ratio": 0.75
+      },
+      "role": "ablation",
+      "compute_budget_ratio": 1.0,
+      "parameter_budget_ratio": 0.75
+    },
+    {
+      "name": "entropy_w001_c100_p075",
+      "run_name": "entropy_w001_c100_p075",
+      "method": "tbolt",
+      "suite": "tbolt",
+      "group": "G",
+      "max_executions": 8,
+      "overrides": {
+        "entropy_weight": 0.01,
+        "compute_budget_ratio": 1.0,
+        "parameter_budget_ratio": 0.75
+      },
+      "role": "ablation",
+      "compute_budget_ratio": 1.0,
+      "parameter_budget_ratio": 0.75
+    },
+    {
+      "name": "entropy_w005_c100_p075",
+      "run_name": "entropy_w005_c100_p075",
+      "method": "tbolt",
+      "suite": "tbolt",
+      "group": "G",
+      "max_executions": 8,
+      "overrides": {
+        "entropy_weight": 0.05,
+        "compute_budget_ratio": 1.0,
+        "parameter_budget_ratio": 0.75
+      },
+      "role": "ablation",
+      "compute_budget_ratio": 1.0,
+      "parameter_budget_ratio": 0.75
+    },
+    {
+      "name": "teacher_power_fixed_c150_p075",
+      "run_name": "teacher_power_fixed_c150_p075",
+      "method": "tbolt",
+      "suite": "tbolt",
+      "group": "H",
+      "max_executions": 8,
+      "options": {
+        "teacher_normalization": "bounds",
+        "teacher_affine_bounds": [
+          -280.0,
+          196.0
+        ],
+        "teacher_routing_weight": 9.843426883308716,
+        "teacher_meta_warmup": 100,
+        "teacher_meta_interval": 100,
+        "teacher_lr": 0.001,
+        "teacher_meta_inner_lr": 0.0001,
+        "teacher_meta_targets": 4,
+        "teacher_cost": "power",
+        "teacher_update": "fixed",
+        "teacher_learnable": "gamma,eta"
+      },
+      "compute_budget_ratio": 1.5,
+      "parameter_budget_ratio": 0.75,
+      "overrides": {
+        "compute_budget_ratio": 1.5,
+        "parameter_budget_ratio": 0.75
+      }
+    },
+    {
+      "name": "teacher_kan_power_frozen_c150_p075",
+      "run_name": "teacher_kan_power_frozen_c150_p075",
+      "method": "tbolt",
+      "suite": "tbolt",
+      "group": "H",
+      "max_executions": 8,
+      "options": {
+        "teacher_normalization": "bounds",
+        "teacher_affine_bounds": [
+          -280.0,
+          196.0
+        ],
+        "teacher_routing_weight": 9.843426883308716,
+        "teacher_meta_warmup": 100,
+        "teacher_meta_interval": 10,
+        "teacher_lr": 1e-06,
+        "teacher_meta_inner_lr": 0.0001,
+        "teacher_meta_targets": 4,
+        "teacher_cost": "kan",
+        "teacher_options": {
+          "source": "power",
+          "width": 4,
+          "grid_intervals": 8,
+          "anchor_points": 17,
+          "anchor_weight": 1.0,
+          "shape_weight": 0.1,
+          "fit_tolerance": 1e-06,
+          "cost_bounds": [
+            -280.0,
+            196.0
+          ]
+        },
+        "teacher_update": "fixed",
+        "teacher_learnable": "kan"
+      },
+      "compute_budget_ratio": 1.5,
+      "parameter_budget_ratio": 0.75,
+      "overrides": {
+        "compute_budget_ratio": 1.5,
+        "parameter_budget_ratio": 0.75
+      }
+    },
+    {
+      "name": "teacher_kan_power_bilevel_c150_p075",
+      "run_name": "teacher_kan_power_bilevel_c150_p075",
+      "method": "tbolt",
+      "suite": "tbolt",
+      "group": "H",
+      "max_executions": 8,
+      "options": {
+        "teacher_normalization": "bounds",
+        "teacher_affine_bounds": [
+          -280.0,
+          196.0
+        ],
+        "teacher_routing_weight": 9.843426883308716,
+        "teacher_meta_warmup": 100,
+        "teacher_meta_interval": 10,
+        "teacher_lr": 1e-06,
+        "teacher_meta_inner_lr": 0.0001,
+        "teacher_meta_targets": 4,
+        "teacher_cost": "kan",
+        "teacher_options": {
+          "source": "power",
+          "width": 4,
+          "grid_intervals": 8,
+          "anchor_points": 17,
+          "anchor_weight": 1.0,
+          "shape_weight": 0.1,
+          "fit_tolerance": 1e-06,
+          "cost_bounds": [
+            -280.0,
+            196.0
+          ]
+        },
+        "teacher_update": "bilevel",
+        "teacher_learnable": "kan"
+      },
+      "compute_budget_ratio": 1.5,
+      "parameter_budget_ratio": 0.75,
+      "overrides": {
+        "compute_budget_ratio": 1.5,
+        "parameter_budget_ratio": 0.75
+      }
+    },
+    {
+      "name": "teacher_no_tgr_c150_p075",
+      "run_name": "teacher_no_tgr_c150_p075",
+      "method": "tbolt",
+      "suite": "tbolt",
+      "group": "H",
+      "max_executions": 8,
+      "options": {
+        "teacher_normalization": "bounds",
+        "teacher_affine_bounds": [
+          -280.0,
+          196.0
+        ],
+        "teacher_routing_weight": 0.0,
+        "teacher_meta_warmup": 100,
+        "teacher_meta_interval": 100,
+        "teacher_lr": 0.001,
+        "teacher_meta_inner_lr": 0.0001,
+        "teacher_meta_targets": 4,
+        "teacher_cost": "power",
+        "teacher_update": "fixed",
+        "teacher_learnable": "gamma,eta"
+      },
+      "compute_budget_ratio": 1.5,
+      "parameter_budget_ratio": 0.75,
+      "overrides": {
+        "compute_budget_ratio": 1.5,
+        "parameter_budget_ratio": 0.75
+      }
+    },
+    {
+      "name": "teacher_power_bilevel_c150_p075",
+      "run_name": "teacher_power_bilevel_c150_p075",
+      "method": "tbolt",
+      "suite": "tbolt",
+      "group": "H",
+      "max_executions": 8,
+      "options": {
+        "teacher_normalization": "bounds",
+        "teacher_affine_bounds": [
+          -280.0,
+          196.0
+        ],
+        "teacher_routing_weight": 9.843426883308716,
+        "teacher_meta_warmup": 100,
+        "teacher_meta_interval": 100,
+        "teacher_lr": 0.001,
+        "teacher_meta_inner_lr": 0.0001,
+        "teacher_meta_targets": 4,
+        "teacher_update": "bilevel",
+        "teacher_cost": "power",
+        "teacher_learnable": "gamma,eta"
+      },
+      "compute_budget_ratio": 1.5,
+      "parameter_budget_ratio": 0.75,
+      "overrides": {
+        "compute_budget_ratio": 1.5,
+        "parameter_budget_ratio": 0.75
+      }
+    },
+    {
+      "name": "teacher_power_joint_c150_p075",
+      "run_name": "teacher_power_joint_c150_p075",
+      "method": "tbolt",
+      "suite": "tbolt",
+      "group": "H",
+      "max_executions": 8,
+      "options": {
+        "teacher_normalization": "bounds",
+        "teacher_affine_bounds": [
+          -280.0,
+          196.0
+        ],
+        "teacher_routing_weight": 9.843426883308716,
+        "teacher_meta_warmup": 100,
+        "teacher_meta_interval": 100,
+        "teacher_lr": 0.001,
+        "teacher_meta_inner_lr": 0.0001,
+        "teacher_meta_targets": 4,
+        "teacher_update": "joint",
+        "teacher_cost": "power",
+        "teacher_learnable": "gamma,eta"
+      },
+      "compute_budget_ratio": 1.5,
+      "parameter_budget_ratio": 0.75,
+      "overrides": {
+        "compute_budget_ratio": 1.5,
+        "parameter_budget_ratio": 0.75
+      }
+    },
+    {
+      "name": "teacher_exponential_fixed_c150_p075",
+      "run_name": "teacher_exponential_fixed_c150_p075",
+      "method": "tbolt",
+      "suite": "tbolt",
+      "group": "H",
+      "max_executions": 8,
+      "options": {
+        "teacher_normalization": "bounds",
+        "teacher_affine_bounds": [
+          -280.0,
+          196.0
+        ],
+        "teacher_routing_weight": 9.843426883308716,
+        "teacher_meta_warmup": 100,
+        "teacher_meta_interval": 100,
+        "teacher_lr": 0.001,
+        "teacher_meta_inner_lr": 0.0001,
+        "teacher_meta_targets": 4,
+        "teacher_cost": "exponential",
+        "teacher_update": "fixed",
+        "teacher_learnable": "gamma,eta"
+      },
+      "compute_budget_ratio": 1.5,
+      "parameter_budget_ratio": 0.75,
+      "overrides": {
+        "compute_budget_ratio": 1.5,
+        "parameter_budget_ratio": 0.75
+      }
+    },
+    {
+      "name": "teacher_exponential_bilevel_c150_p075",
+      "run_name": "teacher_exponential_bilevel_c150_p075",
+      "method": "tbolt",
+      "suite": "tbolt",
+      "group": "H",
+      "max_executions": 8,
+      "options": {
+        "teacher_normalization": "bounds",
+        "teacher_affine_bounds": [
+          -280.0,
+          196.0
+        ],
+        "teacher_routing_weight": 9.843426883308716,
+        "teacher_meta_warmup": 100,
+        "teacher_meta_interval": 100,
+        "teacher_lr": 0.001,
+        "teacher_meta_inner_lr": 0.0001,
+        "teacher_meta_targets": 4,
+        "teacher_cost": "exponential",
+        "teacher_update": "bilevel",
+        "teacher_learnable": "gamma,eta"
+      },
+      "compute_budget_ratio": 1.5,
+      "parameter_budget_ratio": 0.75,
+      "overrides": {
+        "compute_budget_ratio": 1.5,
+        "parameter_budget_ratio": 0.75
+      }
+    },
+    {
+      "name": "teacher_quadratic_fixed_c150_p075",
+      "run_name": "teacher_quadratic_fixed_c150_p075",
+      "method": "tbolt",
+      "suite": "tbolt",
+      "group": "H",
+      "max_executions": 8,
+      "options": {
+        "teacher_normalization": "bounds",
+        "teacher_affine_bounds": [
+          -280.0,
+          196.0
+        ],
+        "teacher_routing_weight": 9.843426883308716,
+        "teacher_meta_warmup": 100,
+        "teacher_meta_interval": 100,
+        "teacher_lr": 0.001,
+        "teacher_meta_inner_lr": 0.0001,
+        "teacher_meta_targets": 4,
+        "teacher_cost": "quadratic",
+        "teacher_update": "fixed",
+        "teacher_learnable": "gamma,eta"
+      },
+      "compute_budget_ratio": 1.5,
+      "parameter_budget_ratio": 0.75,
+      "overrides": {
+        "compute_budget_ratio": 1.5,
+        "parameter_budget_ratio": 0.75
+      }
+    },
+    {
+      "name": "teacher_quadratic_bilevel_c150_p075",
+      "run_name": "teacher_quadratic_bilevel_c150_p075",
+      "method": "tbolt",
+      "suite": "tbolt",
+      "group": "H",
+      "max_executions": 8,
+      "options": {
+        "teacher_normalization": "bounds",
+        "teacher_affine_bounds": [
+          -280.0,
+          196.0
+        ],
+        "teacher_routing_weight": 9.843426883308716,
+        "teacher_meta_warmup": 100,
+        "teacher_meta_interval": 100,
+        "teacher_lr": 0.001,
+        "teacher_meta_inner_lr": 0.0001,
+        "teacher_meta_targets": 4,
+        "teacher_cost": "quadratic",
+        "teacher_update": "bilevel",
+        "teacher_learnable": "kappa,gamma,eta"
+      },
+      "compute_budget_ratio": 1.5,
+      "parameter_budget_ratio": 0.75,
+      "overrides": {
+        "compute_budget_ratio": 1.5,
+        "parameter_budget_ratio": 0.75
+      }
+    },
+    {
+      "name": "teacher_saturating_fixed_c150_p075",
+      "run_name": "teacher_saturating_fixed_c150_p075",
+      "method": "tbolt",
+      "suite": "tbolt",
+      "group": "H",
+      "max_executions": 8,
+      "options": {
+        "teacher_normalization": "bounds",
+        "teacher_affine_bounds": [
+          -280.0,
+          196.0
+        ],
+        "teacher_routing_weight": 9.843426883308716,
+        "teacher_meta_warmup": 100,
+        "teacher_meta_interval": 100,
+        "teacher_lr": 0.001,
+        "teacher_meta_inner_lr": 0.0001,
+        "teacher_meta_targets": 4,
+        "teacher_cost": "saturating",
+        "teacher_update": "fixed",
+        "teacher_learnable": "gamma,eta"
+      },
+      "compute_budget_ratio": 1.5,
+      "parameter_budget_ratio": 0.75,
+      "overrides": {
+        "compute_budget_ratio": 1.5,
+        "parameter_budget_ratio": 0.75
+      }
+    },
+    {
+      "name": "teacher_kan_saturating_frozen_c150_p075",
+      "run_name": "teacher_kan_saturating_frozen_c150_p075",
+      "method": "tbolt",
+      "suite": "tbolt",
+      "group": "H",
+      "max_executions": 8,
+      "options": {
+        "teacher_normalization": "bounds",
+        "teacher_affine_bounds": [
+          -280.0,
+          196.0
+        ],
+        "teacher_routing_weight": 9.843426883308716,
+        "teacher_meta_warmup": 100,
+        "teacher_meta_interval": 10,
+        "teacher_lr": 1e-06,
+        "teacher_meta_inner_lr": 0.0001,
+        "teacher_meta_targets": 4,
+        "teacher_cost": "kan",
+        "teacher_options": {
+          "source": "saturating",
+          "width": 4,
+          "grid_intervals": 8,
+          "anchor_points": 17,
+          "anchor_weight": 1.0,
+          "shape_weight": 0.1,
+          "fit_tolerance": 1e-06,
+          "cost_bounds": [
+            -280.0,
+            196.0
+          ]
+        },
+        "teacher_update": "fixed",
+        "teacher_learnable": "kan"
+      },
+      "compute_budget_ratio": 1.5,
+      "parameter_budget_ratio": 0.75,
+      "overrides": {
+        "compute_budget_ratio": 1.5,
+        "parameter_budget_ratio": 0.75
+      }
+    },
+    {
+      "name": "teacher_kan_saturating_bilevel_c150_p075",
+      "run_name": "teacher_kan_saturating_bilevel_c150_p075",
+      "method": "tbolt",
+      "suite": "tbolt",
+      "group": "H",
+      "max_executions": 8,
+      "options": {
+        "teacher_normalization": "bounds",
+        "teacher_affine_bounds": [
+          -280.0,
+          196.0
+        ],
+        "teacher_routing_weight": 9.843426883308716,
+        "teacher_meta_warmup": 100,
+        "teacher_meta_interval": 100,
+        "teacher_lr": 1e-06,
+        "teacher_meta_inner_lr": 0.0001,
+        "teacher_meta_targets": 4,
+        "teacher_cost": "kan",
+        "teacher_options": {
+          "source": "saturating",
+          "width": 4,
+          "grid_intervals": 8,
+          "anchor_points": 17,
+          "anchor_weight": 1.0,
+          "shape_weight": 0.1,
+          "fit_tolerance": 1e-06,
+          "cost_bounds": [
+            -280.0,
+            196.0
+          ]
+        },
+        "teacher_update": "bilevel",
+        "teacher_learnable": "kan"
+      },
+      "compute_budget_ratio": 1.5,
+      "parameter_budget_ratio": 0.75,
+      "overrides": {
+        "compute_budget_ratio": 1.5,
+        "parameter_budget_ratio": 0.75
+      }
+    },
+    {
+      "name": "teacher_saturating_bilevel_c150_p075",
+      "run_name": "teacher_saturating_bilevel_c150_p075",
+      "method": "tbolt",
+      "suite": "tbolt",
+      "group": "H",
+      "max_executions": 8,
+      "options": {
+        "teacher_normalization": "bounds",
+        "teacher_affine_bounds": [
+          -280.0,
+          196.0
+        ],
+        "teacher_routing_weight": 9.843426883308716,
+        "teacher_meta_warmup": 100,
+        "teacher_meta_interval": 100,
+        "teacher_lr": 0.001,
+        "teacher_meta_inner_lr": 0.0001,
+        "teacher_meta_targets": 4,
+        "teacher_cost": "saturating",
+        "teacher_update": "bilevel",
+        "teacher_learnable": "gamma,eta"
+      },
+      "compute_budget_ratio": 1.5,
+      "parameter_budget_ratio": 0.75,
+      "overrides": {
+        "compute_budget_ratio": 1.5,
+        "parameter_budget_ratio": 0.75
+      }
+    },
+    {
+      "name": "teacher_kan_saturating_frozen_c100_p075",
+      "run_name": "teacher_kan_saturating_frozen_c100_p075",
+      "method": "tbolt",
+      "suite": "tbolt",
+      "group": "H",
+      "max_executions": 8,
+      "options": {
+        "teacher_normalization": "bounds",
+        "teacher_affine_bounds": [
+          -280.0,
+          196.0
+        ],
+        "teacher_routing_weight": 9.843426883308716,
+        "teacher_meta_warmup": 100,
+        "teacher_meta_interval": 100,
+        "teacher_lr": 1e-06,
+        "teacher_meta_inner_lr": 0.0001,
+        "teacher_meta_targets": 4,
+        "teacher_cost": "kan",
+        "teacher_options": {
+          "source": "saturating",
+          "width": 4,
+          "grid_intervals": 8,
+          "anchor_points": 17,
+          "anchor_weight": 1.0,
+          "shape_weight": 0.1,
+          "fit_tolerance": 1e-06,
+          "cost_bounds": [
+            -280.0,
+            196.0
+          ]
+        },
+        "teacher_update": "fixed",
+        "teacher_learnable": "kan"
+      },
+      "compute_budget_ratio": 1.0,
+      "parameter_budget_ratio": 0.75,
+      "overrides": {
+        "compute_budget_ratio": 1.0,
+        "parameter_budget_ratio": 0.75
+      }
+    },
+    {
+      "name": "teacher_kan_saturating_no_tgr_c100_p075",
+      "run_name": "teacher_kan_saturating_no_tgr_c100_p075",
+      "method": "tbolt",
+      "suite": "tbolt",
+      "group": "H",
+      "max_executions": 8,
+      "options": {
+        "teacher_normalization": "bounds",
+        "teacher_affine_bounds": [
+          -280.0,
+          196.0
+        ],
+        "teacher_routing_weight": 0.0,
+        "teacher_meta_warmup": 100,
+        "teacher_meta_interval": 100,
+        "teacher_lr": 1e-06,
+        "teacher_meta_inner_lr": 0.0001,
+        "teacher_meta_targets": 4,
+        "teacher_cost": "kan",
+        "teacher_options": {
+          "source": "saturating",
+          "width": 4,
+          "grid_intervals": 8,
+          "anchor_points": 17,
+          "anchor_weight": 1.0,
+          "shape_weight": 0.1,
+          "fit_tolerance": 1e-06,
+          "cost_bounds": [
+            -280.0,
+            196.0
+          ]
+        },
+        "teacher_update": "fixed",
+        "teacher_learnable": "kan"
+      },
+      "compute_budget_ratio": 1.0,
+      "parameter_budget_ratio": 0.75,
+      "overrides": {
+        "compute_budget_ratio": 1.0,
+        "parameter_budget_ratio": 0.75
+      }
+    },
+    {
+      "name": "teacher_kan_saturating_bilevel_c100_p075",
+      "run_name": "teacher_kan_saturating_bilevel_c100_p075",
+      "method": "tbolt",
+      "suite": "tbolt",
+      "group": "H",
+      "max_executions": 8,
+      "options": {
+        "teacher_normalization": "bounds",
+        "teacher_affine_bounds": [
+          -280.0,
+          196.0
+        ],
+        "teacher_routing_weight": 9.843426883308716,
+        "teacher_meta_warmup": 100,
+        "teacher_meta_interval": 100,
+        "teacher_lr": 1e-06,
+        "teacher_meta_inner_lr": 0.0001,
+        "teacher_meta_targets": 4,
+        "teacher_cost": "kan",
+        "teacher_options": {
+          "source": "saturating",
+          "width": 4,
+          "grid_intervals": 8,
+          "anchor_points": 17,
+          "anchor_weight": 1.0,
+          "shape_weight": 0.1,
+          "fit_tolerance": 1e-06,
+          "cost_bounds": [
+            -280.0,
+            196.0
+          ]
+        },
+        "teacher_update": "bilevel",
+        "teacher_learnable": "kan"
+      },
+      "compute_budget_ratio": 1.0,
+      "parameter_budget_ratio": 0.75,
+      "overrides": {
+        "compute_budget_ratio": 1.0,
+        "parameter_budget_ratio": 0.75
+      }
+    },
+    {
+      "name": "teacher_kan_saturating_frozen_c225_p075",
+      "run_name": "teacher_kan_saturating_frozen_c225_p075",
+      "method": "tbolt",
+      "suite": "tbolt",
+      "group": "H",
+      "max_executions": 8,
+      "options": {
+        "teacher_normalization": "bounds",
+        "teacher_affine_bounds": [
+          -280.0,
+          196.0
+        ],
+        "teacher_routing_weight": 9.843426883308716,
+        "teacher_meta_warmup": 100,
+        "teacher_meta_interval": 100,
+        "teacher_lr": 1e-06,
+        "teacher_meta_inner_lr": 0.0001,
+        "teacher_meta_targets": 4,
+        "teacher_cost": "kan",
+        "teacher_options": {
+          "source": "saturating",
+          "width": 4,
+          "grid_intervals": 8,
+          "anchor_points": 17,
+          "anchor_weight": 1.0,
+          "shape_weight": 0.1,
+          "fit_tolerance": 1e-06,
+          "cost_bounds": [
+            -280.0,
+            196.0
+          ]
+        },
+        "teacher_update": "fixed",
+        "teacher_learnable": "kan"
+      },
+      "compute_budget_ratio": 2.25,
+      "parameter_budget_ratio": 0.75,
+      "overrides": {
+        "compute_budget_ratio": 2.25,
+        "parameter_budget_ratio": 0.75
+      }
+    },
+    {
+      "name": "teacher_kan_saturating_no_tgr_c225_p075",
+      "run_name": "teacher_kan_saturating_no_tgr_c225_p075",
+      "method": "tbolt",
+      "suite": "tbolt",
+      "group": "H",
+      "max_executions": 8,
+      "options": {
+        "teacher_normalization": "bounds",
+        "teacher_affine_bounds": [
+          -280.0,
+          196.0
+        ],
+        "teacher_routing_weight": 0.0,
+        "teacher_meta_warmup": 100,
+        "teacher_meta_interval": 100,
+        "teacher_lr": 1e-06,
+        "teacher_meta_inner_lr": 0.0001,
+        "teacher_meta_targets": 4,
+        "teacher_cost": "kan",
+        "teacher_options": {
+          "source": "saturating",
+          "width": 4,
+          "grid_intervals": 8,
+          "anchor_points": 17,
+          "anchor_weight": 1.0,
+          "shape_weight": 0.1,
+          "fit_tolerance": 1e-06,
+          "cost_bounds": [
+            -280.0,
+            196.0
+          ]
+        },
+        "teacher_update": "fixed",
+        "teacher_learnable": "kan"
+      },
+      "compute_budget_ratio": 2.25,
+      "parameter_budget_ratio": 0.75,
+      "overrides": {
+        "compute_budget_ratio": 2.25,
+        "parameter_budget_ratio": 0.75
+      }
+    },
+    {
+      "name": "teacher_kan_saturating_bilevel_c225_p075",
+      "run_name": "teacher_kan_saturating_bilevel_c225_p075",
+      "method": "tbolt",
+      "suite": "tbolt",
+      "group": "H",
+      "max_executions": 8,
+      "options": {
+        "teacher_normalization": "bounds",
+        "teacher_affine_bounds": [
+          -280.0,
+          196.0
+        ],
+        "teacher_routing_weight": 9.843426883308716,
+        "teacher_meta_warmup": 100,
+        "teacher_meta_interval": 100,
+        "teacher_lr": 1e-06,
+        "teacher_meta_inner_lr": 0.0001,
+        "teacher_meta_targets": 4,
+        "teacher_cost": "kan",
+        "teacher_options": {
+          "source": "saturating",
+          "width": 4,
+          "grid_intervals": 8,
+          "anchor_points": 17,
+          "anchor_weight": 1.0,
+          "shape_weight": 0.1,
+          "fit_tolerance": 1e-06,
+          "cost_bounds": [
+            -280.0,
+            196.0
+          ]
+        },
+        "teacher_update": "bilevel",
+        "teacher_learnable": "kan"
+      },
+      "compute_budget_ratio": 2.25,
+      "parameter_budget_ratio": 0.75,
+      "overrides": {
+        "compute_budget_ratio": 2.25,
+        "parameter_budget_ratio": 0.75
+      }
+    },
+    {
+      "name": "teacher_exponential_matched_fixed_c150_p075",
+      "run_name": "teacher_exponential_matched_fixed_c150_p075",
+      "method": "tbolt",
+      "suite": "tbolt",
+      "group": "H",
+      "max_executions": 8,
+      "options": {
+        "teacher_normalization": "bounds",
+        "teacher_affine_bounds": [
+          -280.0,
+          196.0
+        ],
+        "teacher_routing_weight": 9.843426883308716,
+        "teacher_meta_warmup": 100,
+        "teacher_meta_interval": 100,
+        "teacher_lr": 0.001,
+        "teacher_meta_inner_lr": 0.0001,
+        "teacher_meta_targets": 4,
+        "teacher_cost": "exponential",
+        "teacher_initial": {
+          "gamma": 34.3656365691809,
+          "kappa": 0.0
+        },
+        "teacher_update": "fixed",
+        "teacher_learnable": "gamma,eta"
+      },
+      "compute_budget_ratio": 1.5,
+      "parameter_budget_ratio": 0.75,
+      "overrides": {
+        "compute_budget_ratio": 1.5,
+        "parameter_budget_ratio": 0.75
+      }
+    },
+    {
+      "name": "teacher_exponential_matched_bilevel_c150_p075",
+      "run_name": "teacher_exponential_matched_bilevel_c150_p075",
+      "method": "tbolt",
+      "suite": "tbolt",
+      "group": "H",
+      "max_executions": 8,
+      "options": {
+        "teacher_normalization": "bounds",
+        "teacher_affine_bounds": [
+          -280.0,
+          196.0
+        ],
+        "teacher_routing_weight": 9.843426883308716,
+        "teacher_meta_warmup": 100,
+        "teacher_meta_interval": 10,
+        "teacher_lr": 0.001,
+        "teacher_meta_inner_lr": 0.0001,
+        "teacher_meta_targets": 4,
+        "teacher_cost": "exponential",
+        "teacher_initial": {
+          "gamma": 34.3656365691809,
+          "kappa": 0.0
+        },
+        "teacher_update": "bilevel",
+        "teacher_learnable": "gamma,eta"
+      },
+      "compute_budget_ratio": 1.5,
+      "parameter_budget_ratio": 0.75,
+      "overrides": {
+        "compute_budget_ratio": 1.5,
+        "parameter_budget_ratio": 0.75
+      }
+    },
+    {
+      "name": "teacher_saturating_fastmeta_c150_p075",
+      "run_name": "teacher_saturating_fastmeta_c150_p075",
+      "method": "tbolt",
+      "suite": "tbolt",
+      "group": "H",
+      "max_executions": 8,
+      "options": {
+        "teacher_normalization": "bounds",
+        "teacher_affine_bounds": [
+          -280.0,
+          196.0
+        ],
+        "teacher_routing_weight": 9.843426883308716,
+        "teacher_meta_warmup": 100,
+        "teacher_meta_interval": 10,
+        "teacher_lr": 0.001,
+        "teacher_meta_inner_lr": 0.0001,
+        "teacher_meta_targets": 4,
+        "teacher_cost": "saturating",
+        "teacher_update": "bilevel",
+        "teacher_learnable": "gamma,eta"
+      },
+      "compute_budget_ratio": 1.5,
+      "parameter_budget_ratio": 0.75,
+      "overrides": {
+        "compute_budget_ratio": 1.5,
+        "parameter_budget_ratio": 0.75
+      }
+    },
+    {
+      "name": "teacher_capacity_fixed_c150_p075",
+      "run_name": "teacher_capacity_fixed_c150_p075",
+      "method": "tbolt",
+      "suite": "tbolt",
+      "group": "H",
+      "max_executions": 8,
+      "options": {
+        "teacher_normalization": "bounds",
+        "teacher_affine_bounds": [
+          -280.0,
+          196.0
+        ],
+        "teacher_routing_weight": 9.843426883308716,
+        "teacher_meta_warmup": 100,
+        "teacher_meta_interval": 100,
+        "teacher_lr": 0.001,
+        "teacher_meta_inner_lr": 0.0001,
+        "teacher_meta_targets": 4,
+        "teacher_cost": "capacity",
+        "teacher_initial": {
+          "gamma": 16.321205588285576,
+          "capacity": 1.0,
+          "alpha": 1.0,
+          "tau": 1.0
+        },
+        "teacher_update": "fixed",
+        "teacher_learnable": "gamma,eta"
+      },
+      "compute_budget_ratio": 1.5,
+      "parameter_budget_ratio": 0.75,
+      "overrides": {
+        "compute_budget_ratio": 1.5,
+        "parameter_budget_ratio": 0.75
+      }
+    },
+    {
+      "name": "teacher_shifted_power_fixed_c150_p075",
+      "run_name": "teacher_shifted_power_fixed_c150_p075",
+      "method": "tbolt",
+      "suite": "tbolt",
+      "group": "H",
+      "max_executions": 8,
+      "options": {
+        "teacher_normalization": "bounds",
+        "teacher_affine_bounds": [
+          -280.0,
+          196.0
+        ],
+        "teacher_routing_weight": 9.843426883308716,
+        "teacher_meta_warmup": 100,
+        "teacher_meta_interval": 100,
+        "teacher_lr": 0.001,
+        "teacher_meta_inner_lr": 0.0001,
+        "teacher_meta_targets": 4,
+        "teacher_cost": "shifted_power",
+        "teacher_initial": {
+          "gamma": 25.284822353142307,
+          "beta": 1.0,
+          "tau": 1.0
+        },
+        "teacher_update": "fixed",
+        "teacher_learnable": "gamma,eta"
+      },
+      "compute_budget_ratio": 1.5,
+      "parameter_budget_ratio": 0.75,
+      "overrides": {
+        "compute_budget_ratio": 1.5,
+        "parameter_budget_ratio": 0.75
+      }
+    },
+    {
+      "name": "teacher_kan_shifted_power_frozen_c150_p075",
+      "run_name": "teacher_kan_shifted_power_frozen_c150_p075",
+      "method": "tbolt",
+      "suite": "tbolt",
+      "group": "H",
+      "max_executions": 8,
+      "options": {
+        "teacher_normalization": "bounds",
+        "teacher_affine_bounds": [
+          -280.0,
+          196.0
+        ],
+        "teacher_routing_weight": 9.843426883308716,
+        "teacher_meta_warmup": 100,
+        "teacher_meta_interval": 10,
+        "teacher_lr": 1e-06,
+        "teacher_meta_inner_lr": 0.0001,
+        "teacher_meta_targets": 4,
+        "teacher_cost": "kan",
+        "teacher_initial": {
+          "gamma": 25.284822353142307,
+          "beta": 1.0,
+          "tau": 1.0
+        },
+        "teacher_options": {
+          "source": "shifted_power",
+          "width": 4,
+          "grid_intervals": 8,
+          "anchor_points": 17,
+          "anchor_weight": 1.0,
+          "shape_weight": 0.1,
+          "fit_tolerance": 1e-06,
+          "cost_bounds": [
+            -280.0,
+            196.0
+          ]
+        },
+        "teacher_update": "fixed",
+        "teacher_learnable": "kan"
+      },
+      "compute_budget_ratio": 1.5,
+      "parameter_budget_ratio": 0.75,
+      "overrides": {
+        "compute_budget_ratio": 1.5,
+        "parameter_budget_ratio": 0.75
+      }
+    },
+    {
+      "name": "teacher_kan_shifted_power_bilevel_c150_p075",
+      "run_name": "teacher_kan_shifted_power_bilevel_c150_p075",
+      "method": "tbolt",
+      "suite": "tbolt",
+      "group": "H",
+      "max_executions": 8,
+      "options": {
+        "teacher_normalization": "bounds",
+        "teacher_affine_bounds": [
+          -280.0,
+          196.0
+        ],
+        "teacher_routing_weight": 9.843426883308716,
+        "teacher_meta_warmup": 100,
+        "teacher_meta_interval": 10,
+        "teacher_lr": 1e-06,
+        "teacher_meta_inner_lr": 0.0001,
+        "teacher_meta_targets": 4,
+        "teacher_cost": "kan",
+        "teacher_initial": {
+          "gamma": 25.284822353142307,
+          "beta": 1.0,
+          "tau": 1.0
+        },
+        "teacher_options": {
+          "source": "shifted_power",
+          "width": 4,
+          "grid_intervals": 8,
+          "anchor_points": 17,
+          "anchor_weight": 1.0,
+          "shape_weight": 0.1,
+          "fit_tolerance": 1e-06,
+          "cost_bounds": [
+            -280.0,
+            196.0
+          ]
+        },
+        "teacher_update": "bilevel",
+        "teacher_learnable": "kan"
+      },
+      "compute_budget_ratio": 1.5,
+      "parameter_budget_ratio": 0.75,
+      "overrides": {
+        "compute_budget_ratio": 1.5,
+        "parameter_budget_ratio": 0.75
+      }
+    },
+    {
+      "name": "teacher_capacity_bilevel_c150_p075",
+      "run_name": "teacher_capacity_bilevel_c150_p075",
+      "method": "tbolt",
+      "suite": "tbolt",
+      "group": "H",
+      "max_executions": 8,
+      "options": {
+        "teacher_normalization": "bounds",
+        "teacher_affine_bounds": [
+          -280.0,
+          196.0
+        ],
+        "teacher_routing_weight": 9.843426883308716,
+        "teacher_meta_warmup": 100,
+        "teacher_meta_interval": 10,
+        "teacher_lr": 0.001,
+        "teacher_meta_inner_lr": 0.0001,
+        "teacher_meta_targets": 4,
+        "teacher_cost": "capacity",
+        "teacher_initial": {
+          "gamma": 16.321205588285576,
+          "capacity": 1.0,
+          "alpha": 1.0,
+          "tau": 1.0
+        },
+        "teacher_update": "bilevel",
+        "teacher_learnable": "gamma,tau"
+      },
+      "compute_budget_ratio": 1.5,
+      "parameter_budget_ratio": 0.75,
+      "overrides": {
+        "compute_budget_ratio": 1.5,
+        "parameter_budget_ratio": 0.75
+      }
+    },
+    {
+      "name": "teacher_shifted_power_bilevel_c150_p075",
+      "run_name": "teacher_shifted_power_bilevel_c150_p075",
+      "method": "tbolt",
+      "suite": "tbolt",
+      "group": "H",
+      "max_executions": 8,
+      "options": {
+        "teacher_normalization": "bounds",
+        "teacher_affine_bounds": [
+          -280.0,
+          196.0
+        ],
+        "teacher_routing_weight": 9.843426883308716,
+        "teacher_meta_warmup": 100,
+        "teacher_meta_interval": 10,
+        "teacher_lr": 0.001,
+        "teacher_meta_inner_lr": 0.0001,
+        "teacher_meta_targets": 4,
+        "teacher_cost": "shifted_power",
+        "teacher_initial": {
+          "gamma": 25.284822353142307,
+          "beta": 1.0,
+          "tau": 1.0
+        },
+        "teacher_update": "bilevel",
+        "teacher_learnable": "gamma,tau"
+      },
+      "compute_budget_ratio": 1.5,
+      "parameter_budget_ratio": 0.75,
+      "overrides": {
+        "compute_budget_ratio": 1.5,
+        "parameter_budget_ratio": 0.75
+      }
+    },
+    {
+      "name": "teacher_mixture_fixed_c150_p075",
+      "run_name": "teacher_mixture_fixed_c150_p075",
+      "method": "tbolt",
+      "suite": "tbolt",
+      "group": "H",
+      "max_executions": 8,
+      "options": {
+        "teacher_normalization": "bounds",
+        "teacher_affine_bounds": [
+          -280.0,
+          196.0
+        ],
+        "teacher_routing_weight": 9.843426883308716,
+        "teacher_meta_warmup": 100,
+        "teacher_meta_interval": 100,
+        "teacher_lr": 0.001,
+        "teacher_meta_inner_lr": 0.0001,
+        "teacher_meta_targets": 4,
+        "teacher_cost": "mixture",
+        "teacher_initial": {
+          "gamma": 22.988865067004667,
+          "weight": 0.8,
+          "tau_fast": 1.0,
+          "tau_gap": 3.0
+        },
+        "teacher_update": "fixed",
+        "teacher_learnable": "gamma,eta"
+      },
+      "compute_budget_ratio": 1.5,
+      "parameter_budget_ratio": 0.75,
+      "overrides": {
+        "compute_budget_ratio": 1.5,
+        "parameter_budget_ratio": 0.75
+      }
+    },
+    {
+      "name": "teacher_kan_mixture_frozen_c150_p075",
+      "run_name": "teacher_kan_mixture_frozen_c150_p075",
+      "method": "tbolt",
+      "suite": "tbolt",
+      "group": "H",
+      "max_executions": 8,
+      "options": {
+        "teacher_normalization": "bounds",
+        "teacher_affine_bounds": [
+          -280.0,
+          196.0
+        ],
+        "teacher_routing_weight": 9.843426883308716,
+        "teacher_meta_warmup": 100,
+        "teacher_meta_interval": 10,
+        "teacher_lr": 1e-06,
+        "teacher_meta_inner_lr": 0.0001,
+        "teacher_meta_targets": 4,
+        "teacher_cost": "kan",
+        "teacher_initial": {
+          "gamma": 22.988865067004667,
+          "weight": 0.8,
+          "tau_fast": 1.0,
+          "tau_gap": 3.0
+        },
+        "teacher_options": {
+          "source": "mixture",
+          "width": 4,
+          "grid_intervals": 8,
+          "anchor_points": 17,
+          "anchor_weight": 1.0,
+          "shape_weight": 0.1,
+          "fit_tolerance": 1e-06,
+          "cost_bounds": [
+            -280.0,
+            196.0
+          ]
+        },
+        "teacher_update": "fixed",
+        "teacher_learnable": "kan"
+      },
+      "compute_budget_ratio": 1.5,
+      "parameter_budget_ratio": 0.75,
+      "overrides": {
+        "compute_budget_ratio": 1.5,
+        "parameter_budget_ratio": 0.75
+      }
+    },
+    {
+      "name": "teacher_kan_mixture_bilevel_c150_p075",
+      "run_name": "teacher_kan_mixture_bilevel_c150_p075",
+      "method": "tbolt",
+      "suite": "tbolt",
+      "group": "H",
+      "max_executions": 8,
+      "options": {
+        "teacher_normalization": "bounds",
+        "teacher_affine_bounds": [
+          -280.0,
+          196.0
+        ],
+        "teacher_routing_weight": 9.843426883308716,
+        "teacher_meta_warmup": 100,
+        "teacher_meta_interval": 10,
+        "teacher_lr": 1e-06,
+        "teacher_meta_inner_lr": 0.0001,
+        "teacher_meta_targets": 4,
+        "teacher_cost": "kan",
+        "teacher_initial": {
+          "gamma": 22.988865067004667,
+          "weight": 0.8,
+          "tau_fast": 1.0,
+          "tau_gap": 3.0
+        },
+        "teacher_options": {
+          "source": "mixture",
+          "width": 4,
+          "grid_intervals": 8,
+          "anchor_points": 17,
+          "anchor_weight": 1.0,
+          "shape_weight": 0.1,
+          "fit_tolerance": 1e-06,
+          "cost_bounds": [
+            -280.0,
+            196.0
+          ]
+        },
+        "teacher_update": "bilevel",
+        "teacher_learnable": "kan"
+      },
+      "compute_budget_ratio": 1.5,
+      "parameter_budget_ratio": 0.75,
+      "overrides": {
+        "compute_budget_ratio": 1.5,
+        "parameter_budget_ratio": 0.75
+      }
+    },
+    {
+      "name": "teacher_mixture_bilevel_c150_p075",
+      "run_name": "teacher_mixture_bilevel_c150_p075",
+      "method": "tbolt",
+      "suite": "tbolt",
+      "group": "H",
+      "max_executions": 8,
+      "options": {
+        "teacher_normalization": "bounds",
+        "teacher_affine_bounds": [
+          -280.0,
+          196.0
+        ],
+        "teacher_routing_weight": 9.843426883308716,
+        "teacher_meta_warmup": 100,
+        "teacher_meta_interval": 10,
+        "teacher_lr": 0.001,
+        "teacher_meta_inner_lr": 0.0001,
+        "teacher_meta_targets": 4,
+        "teacher_cost": "mixture",
+        "teacher_initial": {
+          "gamma": 22.988865067004667,
+          "weight": 0.8,
+          "tau_fast": 1.0,
+          "tau_gap": 3.0
+        },
+        "teacher_update": "bilevel",
+        "teacher_learnable": "gamma,weight"
+      },
+      "compute_budget_ratio": 1.5,
+      "parameter_budget_ratio": 0.75,
+      "overrides": {
+        "compute_budget_ratio": 1.5,
+        "parameter_budget_ratio": 0.75
+      }
+    },
+    {
+      "name": "teacher_measured_gain_fixed_c150_p075",
+      "run_name": "teacher_measured_gain_fixed_c150_p075",
+      "method": "tbolt",
+      "suite": "tbolt",
+      "group": "H",
+      "max_executions": 8,
+      "options": {
+        "teacher_normalization": "bounds",
+        "teacher_affine_bounds": [
+          -280.0,
+          196.0
+        ],
+        "teacher_routing_weight": 9.843426883308716,
+        "teacher_meta_warmup": 100,
+        "teacher_meta_interval": 100,
+        "teacher_lr": 0.001,
+        "teacher_meta_inner_lr": 0.0001,
+        "teacher_meta_targets": 4,
+        "teacher_cost": "measured_gain",
+        "teacher_initial": {
+          "temperature": 1.0
+        },
+        "teacher_options": {
+          "actions": "all"
+        },
+        "teacher_update": "fixed",
+        "teacher_learnable": "gamma,eta"
+      },
+      "compute_budget_ratio": 1.5,
+      "parameter_budget_ratio": 0.75,
+      "overrides": {
+        "compute_budget_ratio": 1.5,
+        "parameter_budget_ratio": 0.75
+      }
+    },
+    {
+      "name": "teacher_measured_gain_bilevel_c150_p075",
+      "run_name": "teacher_measured_gain_bilevel_c150_p075",
+      "method": "tbolt",
+      "suite": "tbolt",
+      "group": "H",
+      "max_executions": 8,
+      "options": {
+        "teacher_normalization": "bounds",
+        "teacher_affine_bounds": [
+          -280.0,
+          196.0
+        ],
+        "teacher_routing_weight": 9.843426883308716,
+        "teacher_meta_warmup": 100,
+        "teacher_meta_interval": 10,
+        "teacher_lr": 0.001,
+        "teacher_meta_inner_lr": 0.0001,
+        "teacher_meta_targets": 4,
+        "teacher_cost": "measured_gain",
+        "teacher_initial": {
+          "temperature": 1.0
+        },
+        "teacher_update": "bilevel",
+        "teacher_learnable": "gamma,temperature",
+        "teacher_options": {
+          "actions": "all"
+        }
+      },
+      "compute_budget_ratio": 1.5,
+      "parameter_budget_ratio": 0.75,
+      "overrides": {
+        "compute_budget_ratio": 1.5,
+        "parameter_budget_ratio": 0.75
+      }
+    }
+  ],
+  "groups": [
+    {
+      "id": "B",
+      "title": "K=8 compute/active-parameter budget sweep",
+      "description": "Runs are ordered by ascending compute target, then ascending active-parameter target. All use K=8 and learnable ReZero stabilization. These are expected logical resource targets, not measured training-FLOP budgets.\n\nThese runs use the default saturating-initialized KAN with bilevel AdamW updates at LR=1e-6, every 100 real optimizer updates after a 100-update warmup, common affine bounds [-280,196], and TGR weight 9.843426883308716."
+    },
+    {
+      "id": "C",
+      "title": "Recursion-depth scaling",
+      "description": "All depth settings use the saturating-initialized bilevel KAN with the shared learning rate, cadence, normalization and TGR weight. The execute-once initialization probability is K-invariant. At K=1 the KAN fits and learns skip/once costs; its repeat-shape regularizer is exactly zero because no repeat actions exist. The K=1 budget is (0.75,0.75), while K=2/4/8 use (0.75,0.50), so this is not an active-parameter-matched comparison to K=1."
+    },
+    {
+      "id": "D",
+      "title": "Recursive-state stabilization at K=8",
+      "description": "Compare residual-update scaling with all other shared settings held fixed. Four primary runs use compute=1.50 and active-parameter=0.75; four matched stress runs use compute=2.25 and active-parameter=0.75. All use K=8.\n\nThese runs use the default saturating-initialized KAN with bilevel AdamW updates at LR=1e-6, every 100 real optimizer updates after a 100-update warmup, common affine bounds [-280,196], and TGR weight 9.843426883308716."
+    },
+    {
+      "id": "E",
+      "title": "Saturating-prior rate sweep at K=8",
+      "description": "Vary eta in the saturating KAN initialization C(s,k)=-20*s*(1-exp(-eta*(k-1))) for k>=2; skip starts at s and once at zero. Eta=0 initializes zero repeat reward, and larger eta reaches saturation faster. The fitted KAN then learns all action costs with the common bilevel recipe; eta is an initialization coefficient, not a subsequently learned scalar or a power-law decay exponent. Four primary runs use compute=1.50 and active-parameter=0.75; four stress runs use compute=2.25 and active-parameter=0.75. Existing dmu_eta run names identify these initialization-rate values. All use K=8."
+    },
+    {
+      "id": "F",
+      "title": "Objective ablations",
+      "description": "Disable one objective component at a time against the full saturating-initialized bilevel KAN model at the same budget. The full model, no-TGR control and no-survival-consistency ablation run at compute=1.50 and active-parameter=0.75, then at compute=1.00 and active-parameter=0.75. All use K=8. No-TGR sets weight zero and keeps the same fitted KAN frozen solely for unweighted diagnostics; it has no teacher optimizer or tuning loader, while retaining the same training-data partition. The two no-repeat-penalty rows are removed because the saturating KAN contains no explicit kappa term and those rows would duplicate the full model. The second budget matches Dense logical block-execution compute, not measured FLOPs or wall time."
+    },
+    {
+      "id": "G",
+      "title": "Entropy sweep at K=8",
+      "description": "Vary the entropy loss weight while preserving the remaining shared settings. Four primary runs use compute=1.50 and active-parameter=0.75; four matched checks use compute=1.00 and active-parameter=0.75. All use K=8.\n\nThese runs use the default saturating-initialized KAN with bilevel AdamW updates at LR=1e-6, every 100 real optimizer updates after a 100-update warmup, common affine bounds [-280,196], and TGR weight 9.843426883308716."
+    },
+    {
+      "id": "H",
+      "title": "Teacher-cost equations, learning and hyperparameter sweeps at K=8",
+      "description": "The 29 primary runs use compute=1.50 and active-parameter=0.75. Six additional-budget runs compare frozen, no-TGR and slow-bilevel saturating KAN teachers at compute=1.00 and 2.25, keeping active-parameter=0.75. Their names are `teacher_kan_saturating_<frozen|no_tgr|bilevel>_<c100|c225>_p075`. All 35 teacher runs use K=8, fixed affine bounds [-280,196] (scale 476) and TGR weight 9.843426883308716; no-TGR controls use weight zero. Each additional-budget triplet shares the same fitted saturating prior, architecture, initialization, normalization and other loss settings. Frozen and no-TGR rows have no teacher optimizer or tuning loader; no-TGR differs from frozen only in TGR weight. Bilevel rows use teacher LR=1e-6, warmup=100 real optimizer updates and subsequent interval=100, matching the default saturating KAN. The six new run names prevent old power/no-TGR output files from being reused as these KAN cases. The three primary nonzero-weight power controls remain: common-envelope fixed, bilevel gamma/eta and the joint-loss diagnostic. Other equation families, including bounded shifted-power, are unchanged. Measured-gain ablations are reduced to the fixed-coefficient and bilevel-coefficient all-action pair. Settings in the table are relative to `teacher_power_fixed_c150_p075`. Bilevel controls use disjoint tuning documents. Include probe and meta work in comparisons; use held-out loss and paired seeds. Bounded analytical curves retain first-repeat amplitude matching to the saturating teacher; measured-gain predictors start at zero and are not amplitude-matched.\n\nSaturating, capacity, shifted-power and mixture costs contain no kappa parameter or linear repeat penalty. This also applies to the supplied saturating plugin. The three former kappa-zero duplicates are removed; retain the standard fixed/bilevel run names. The exponential matched controls explicitly use kappa=0 to preserve the fixed exponential/saturating identity. Other power, exponential and quadratic equations retain their penalties. Measured-gain costs also omit kappa. At exact projected budgets a uniform linear repeat penalty contributes only kappa*(compute-active)/476 to TGR. Removing kappa=2 at (1.50,0.75) lowers the weighted objective by about 0.03101920236 at identical states, without changing its ideal constrained gradient. ScheduleFree+ can react to this scalar offset. Keep common bounds/TGR weight and compare LM/held-out losses.\n\nThe teacher_saturating prefix selects three runs: fixed, bilevel and fast-meta bilevel. All three select the built-in teacher_cost=saturating, which is also the source used by the saturating KAN fits. The standard bilevel interval remains 100 updates and the fast-meta interval remains ten; names, other hyperparameters, common affine bounds and TGR weight are preserved. The plugin is retained only as an optional custom-equation example and is not selected by any manifest row. It inherits the built-in costs/parameters and overrides only its tighter finite-depth bounds. Existing plugin checkpoints keep a different equation identity and are not automatically converted. Use a fresh OUTPUT_ROOT for these changed equations; existing final.pt files would otherwise be skipped by SKIP_EXISTING. Checkpoint equation provenance is enforced for every T-BOLT teacher, so incompatible saved teachers cannot silently resume under a changed equation.\n\nAt the primary budget, KAN comparison triplets reuse the existing analytical fixed controls (`teacher_saturating_fixed_c150_p075`, `teacher_mixture_fixed_c150_p075`, `teacher_shifted_power_fixed_c150_p075`, `teacher_power_fixed_c150_p075`) and include `teacher_kan_<source>_frozen_c150_p075` and `teacher_kan_<source>_bilevel_c150_p075` for each source. These eight primary KAN runs compare four analytical priors with identical fitted/frozen and fitted/learned initial states. The six additional-budget saturating KAN rows bring `EXPERIMENT_FILTER='teacher_kan_*'` to 14 runs, including two zero-TGR controls; `teacher_kan_saturating_*` selects eight. Use `teacher_kan_*_c150_p075` for the original eight primary KAN cases. Source coefficients are fixed and used only to fit the complete initial action-cost function, including skip and once. Scaling-law sources have no kappa; the power source retains its analytical reference coefficients in the fitted initial function, but the KAN has no explicit penalty term. All KAN action costs can subsequently adapt. Mixture and shifted-power fits retain amplitude matching. Bilevel KANs use LR=1e-6 and warmup=100 real optimizer updates. Every saturating bilevel KAN uses interval=100; power, mixture and shifted-power KAN ablations retain interval=10. Report this cadence difference when comparing priors; use equal intervals for an isolated prior comparison. Frozen/no-TGR KANs have no teacher optimizer or tuning loader. Full fitting, regularization, checkpoint and validation details appear in the KAN teacher subsection above.\n\nThe measured-gain subset retains exactly `teacher_measured_gain_fixed_c150_p075` and `teacher_measured_gain_bilevel_c150_p075`. Both use teacher_options={\"actions\":\"all\"}, initial temperature=1, four probe pairs per event and the existing predictor-fit interval of ten real optimizer updates. The fixed row still learns its predictor from detached training-prefix probes; the bilevel row additionally tunes gamma and temperature on disjoint tuning data. Both omit kappa and retain their existing coefficients, budgets, normalization, TGR weight, probe settings and schedules. Temperature-0.1, interval-100, eight-probe and both repeat-only rows are removed from the default matrix. Those CLI capabilities remain available for custom experiments. All-action probes alternate skip and repeat; repeat depths cycle through shuffled permutations, with state saved across events/checkpoints. Compare held-out LM loss and report probe/meta work and wall time. The reduced matrix is an experimental scope change, not a claim of statistically established superiority.\n\nThe default teacher is `teacher_kan_saturating_bilevel`: the named `teacher_kan_saturating_bilevel_c150_p075` run uses its full K=8, compute=1.50, active-parameter=0.75 recipe. Other rows explicitly declare their equation/update settings and do not inherit a different teacher when CLI defaults change."
+    }
+  ]
+}

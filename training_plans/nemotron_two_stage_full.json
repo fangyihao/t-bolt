@@ -1,0 +1,70 @@
+{
+  "schema_version": 1,
+  "description": "Full-scale horizon: four HQ epochs, then 1.263T Stage-2 input tokens. Explicit synthetic-code-only adaptation: the Code-v2 category pools five Synthetic-Code subsets with content text and excludes Nemotron-Code-Metadata. The code weight remains 262/1263 and the stable document-sampling fraction remains 0.6; these settings do not imply a 262B-token pool or reproduce the original raw-plus-synthetic code mixture. Other sources and optimization inheritance are unchanged.",
+  "stages": [
+    {
+      "name": "hq_multi_epoch",
+      "epochs": 4,
+      "datasets": [
+        {
+          "repo": "nvidia/Nemotron-CC-v2",
+          "config": "High-Quality"
+        }
+      ]
+    },
+    {
+      "name": "hq_anneal",
+      "max_tokens": 1263000000000,
+      "datasets": [
+        {
+          "repo": "nvidia/Nemotron-Pretraining-SFT-v1",
+          "data_files": [
+            "Nemotron-SFT-*/*.parquet"
+          ],
+          "weight": 351
+        },
+        {
+          "repo": "nvidia/Nemotron-Pretraining-Specialized-v1",
+          "data_files": [
+            "Nemotron-Pretraining-*/*.parquet"
+          ],
+          "weight": 277
+        },
+        {
+          "repo": "nvidia/Nemotron-Pretraining-Code-v2",
+          "data_files": [
+            "Synthetic-Code/synthetic-code-review/*.parquet",
+            "Synthetic-Code/synthetic-question-answering/*.parquet",
+            "Synthetic-Code/synthetic-student-teacher/*.parquet",
+            "Synthetic-Code/synthetic-rewriting/*.parquet",
+            "Synthetic-Code/synthetic-transpilation/*.parquet"
+          ],
+          "text_field": "content",
+          "sample_fraction": 0.6,
+          "weight": 262
+        },
+        {
+          "repo": "nvidia/Nemotron-CC-v2",
+          "config": "High-Quality-Synthetic",
+          "sample_fraction": 0.16,
+          "weight": 197
+        },
+        {
+          "repo": "nvidia/Nemotron-CC-Math-v1",
+          "config": "4plus",
+          "weight": 126
+        },
+        {
+          "repo": "nvidia/Nemotron-CC-v2.1",
+          "config": "High-Quality",
+          "weight": 25
+        },
+        {
+          "repo": "nvidia/Nemotron-CC-v2.1",
+          "config": "High-Quality-Synthetic",
+          "weight": 25
+        }
+      ]
+    }
+  ]
+}

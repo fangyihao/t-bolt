@@ -1,0 +1,22 @@
+# Python and local environments
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+.env
+.env.*
+!.env.example
+
+# Training/evaluation artifacts and cached datasets
+*.pt
+*.pth
+*.safetensors
+*.parquet
+*.arrow
+*.bin
+*.log
+wandb/
+outputs/
+results/
+.cache/

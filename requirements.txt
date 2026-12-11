@@ -1,0 +1,10 @@
+# Shared runtime for depth_cli.py and all comparison modules.
+# Python >=3.10. Install the device-specific torch/torch_npu build first.
+# The minimum accepts an already installed compatible CUDA/NPU build.
+torch>=2.6
+transformers==5.20.2
+huggingface-hub==1.33.0
+datasets==4.4.2
+pyarrow==26.0.0
+# Optional integrations: wandb, lm_eval[hf], deepspeed (device-specific).
+# Verified CPU runtime: Python 3.12.14, torch 2.15.0+cpu (r42).

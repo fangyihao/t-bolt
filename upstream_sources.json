@@ -1,0 +1,795 @@
+{
+  "verified_on": "2026-10-21 (America/Toronto)",
+  "purpose": "Pinned source-equivalence audit for controlled-backbone ports. Full dynamic-model upstream numerical parity and paper benchmarks were not established. See README_experiments.md.",
+  "repositories": {
+    "mor": {
+      "url": "https://github.com/raymin0223/mixture_of_recursions.git",
+      "commit": "82c97f29cd140efa01f5cc4fe0de73a4c3b6ffd6",
+      "official": true,
+      "license": "Apache-2.0",
+      "inspected_files_sha256": {
+        "model/mor_model/token_choice_router.py": "fcf624685a8baa067ee7e4323dad11f114128a6cd80de2026895af58f97f7de6",
+        "README.md": "e231590938ee27c5a7d35b35c4428bbddaa2ae1f0ec8c1c615685d100da2a73e",
+        "LICENSE": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
+        "model/mor_model/util.py": "ca43f85b91295ce7d03a438d7d5a0e51092accc94580d6a3060d69d59766db6c",
+        "model/sharing_strategy/llama.py": "e86b06c2a9c62c156129c1812b1a1e5870ba8eecb12b739624b73501581f6604",
+        "util/trainer_pt.py": "92e9098f3afdaa3c2fbc3417c2b5e5cdd56658294f004be8038a8af529ab9d1c",
+        "model/mor_model/modeling_llama.py": "e5aff9bb40cd7111405227cbd371884cd51dcbba5ecdb814872ca7cb5c9d0e2c",
+        "conf/pretrain/250720_pretrain_smollm-360m_rec3_middle_cycle_random_lr3e-3_mor_token_softmax_bal_loss_coeff_0.1_linear_zloss_1e-5.yaml": "b47c6868beab42005daad42777bc421aadd92d198673804dfc9ec8a1f64dde07"
+      }
+    },
+    "anira": {
+      "url": "https://github.com/merlresearch/ANIRA.git",
+      "commit": "38cc6a3a05e945c86495ce6f62e63bf14248670c",
+      "official": true,
+      "license": "AGPL-3.0-or-later",
+      "inspected_files_sha256": {
+        "src/adaptive_compute/modeling_adaptive_compute.py": "9d10d48e656f7d1c565cfd82299ac20b987476e070949bf33fbb3cac5f45603f",
+        "README.md": "dc01727bd42cf35865618c8caaeece9cb376330769b552977042608c6b91412e",
+        "LICENSE.md": "ad858d53cae05eed9531ecd4c467440803acffe34c69de7b88e03affc5b6a1bd",
+        "src/adaptive_compute/configuration_adaptive_compute.py": "bc563750a925f1509766d2f4f3a36df4d85d0d42d80c8ee813f9ec40b1062889",
+        "src/adaptive_compute/train_adaptive_compute.py": "eeb1e0fb7ba9ee082072279516a94ae37dc316be9f9d3e29a572ed29ead877b2",
+        "natural_language/adaptive_retrofitted_llama/modeling_adaptive_retrofitted_llama.py": "edee0208f7b5949192835ce026cbc5c20a4b9b5a605660f09bb93a8044f05c58",
+        "natural_language/adaptive_retrofitted_llama/configuration_adaptive_retrofitted_llama.py": "5ef5f57c48612c7d84d9b2ced5ad8ee588190ec8cec6c9da8b17bca2dcd77dd4",
+        "natural_language/adaptive_retrofitted_llama/train.py": "c3433c67d820582fc07f509a285d73bcadb5f561bdb32a7bbd2c25e9ae1706e6",
+        "natural_language/adaptive_retrofitted_llama/utils.py": "6f07b09d28f481ab8216dc43ff2b1c9c4210d33ee86f499d3d8c33e867ba8857",
+        "natural_language/scripts/train_anira_e_4gpu.sh": "3e83ddab90e63ce6a585832b3596f4cd66af2889d5847ea1c5c59994265bac1e",
+        "natural_language/scripts/train_anira_o_4gpu.sh": "dcaa4ec6dde8a365d6dcdce951b0f2da9be4817b23ce73ed7d52ce662de4836d",
+        "physics_of_lm/scripts/anira_e/mano.sh": "1e0bdc387b7132dd3b115d44b9ad7ba2bad462685f015cee24f44c493e100412",
+        "requirements.txt": "fdb690cfc8e82e5f6a4ef8fbf31803fd38ae5d2ce2d90f107e4c509389f7be19",
+        "src/utils.py": "12ea2d8a9e866a3bfcd1a5aec8d32a0e1a253babb0e55f1a2c5d7e8d195f38eb"
+      },
+      "verified_on": "2026-10-23 (America/Toronto)"
+    },
+    "ponderlm2": {
+      "url": "https://github.com/LUMIA-Group/PonderLM-2.git",
+      "commit": "fa784bece621b989fb008c59b0fd8d282fa9c73c",
+      "official": true,
+      "license": "Apache-2.0",
+      "inspected_files_sha256": {
+        "src/llamafactory/model/modeling/modeling_llama.py": "951fd0bc2593b76e91fa695b13e912021b4d56fe85feb3ce86479545b6457b36",
+        "README.md": "2e3a382551f2dca58a5eab72ab7b5275923dadd8ac7166937e9a95bbe28f0509",
+        "LICENSE": "50e6751797c50dedd75ef1b8a0d9e42f5f8472e9fbce91f34718e9f97b0c780a",
+        "scripts/train_ponderlm2_llama_410m.sh": "4469aa0b0153437a8432ecec2eb2b95064023ef70b5cc9ab970560465745ce6e"
+      },
+      "verified_on": "2026-10-27 (America/Toronto)"
+    },
+    "tloopformer": {
+      "url": "https://github.com/YuMingQian1234/T-LoopFormer.git",
+      "commit": "9d7c689fbc02efeee97c811abc704c0c42e39493",
+      "official": true,
+      "license": "MIT",
+      "inspected_files_sha256": {
+        "models/t_loopformer.py": "9a65ac05cd5281acbaf62b771f512bc4533dcd89c6b283a797599c9e414cc8a0",
+        "train.py": "b4b971ad2129c39dbfac95908fefba39d719583117ddf3f745ebfb1613f0ed9f",
+        "README.md": "3414b08e655e2dc59ed6165b212044d3023ba1af0332c17f9a4b23c4d784aed2",
+        "LICENSE": "466ab367fc14003832721e75f8b45fbbcb6c29aa8d64ea8617f05b7bfbf05dc0",
+        "models/loopformer.py": "6440d9eb37ab93585a6007832b40f6db364ba7db14d0b4907438d5a530b8a36b",
+        "utils.py": "0eef86ae9322537bc2711c5305a117b90fe06241104f8faa4b84d63ae3003bab"
+      },
+      "verified_on": "2026-10-23 (America/Toronto)"
+    }
+  },
+  "papers": {
+    "mor": {
+      "url": "https://arxiv.org/abs/2507.10524",
+      "repository": "mor",
+      "port": "Aligned token-choice core with native-dtype linear/GELU routers, topk, temperature/alpha, balance and z-loss, optional sigmoid/random/unweighted/warmup/loss-free policies. Retained shared core, common initialization/training/scoring and hybrid-backbone adaptations; no expert-choice or KV-sharing/cache paths."
+    },
+    "anira": {
+      "url": "https://arxiv.org/abs/2602.08864",
+      "repository": "anira",
+      "port": "Generic upstream early/online router, normalization, passthrough and depth KL aligned on the common retained backbone. Separate natural-language latent/adapter architecture is not implemented."
+    },
+    "ponderlm3": {
+      "url": "https://arxiv.org/abs/2603.02023",
+      "repository": "ponderlm2",
+      "code_status": "PonderLM-2 is a predecessor, not a PonderLM-3 release. No official v3 repository verified.",
+      "port": "Execution-index survival masks, explicit warm-up/timing conventions, FP32 fusion, stable published penalty with rounding diagnostics/ablations, sequential cached and hard-pruned Jacobi evaluation. Shared predecessor scratch recipe is optional for all methods.",
+      "inspected_paper": {
+        "url": "https://arxiv.org/pdf/2603.02023v2",
+        "version": "v2",
+        "pages": 19,
+        "sha256": "f31a7ccfa055f040c7eff44f4ebc02e50a0042e9d4ab13c1f396f36c6a35e703",
+        "revision_date": "2026-03-10"
+      }
+    },
+    "buddy": {
+      "url": "https://arxiv.org/abs/2606.09514",
+      "code_status": "Paper v1 inspected on 2026-10-26; no author Git implementation verified.",
+      "port": "Request-mode prompt-only planner and GRPO, corrected real-block/own-diagonal STE candidates, batched execution, historical cache/replay, explicit prior/feature conventions; common conditional packed-LM/full-backbone training and native hybrid history remain adaptations.",
+      "inspected_paper": {
+        "url": "https://arxiv.org/pdf/2606.09514",
+        "version": "v1",
+        "pages": 23,
+        "sha256": "eb1fddea86a1c4558d2740a0f5d4b3fc718cfbb4e1deab760dab883d0cf8bef8"
+      }
+    },
+    "tloopformer": {
+      "url": "https://arxiv.org/abs/2609.15160",
+      "repository": "tloopformer",
+      "port": "Time/step modulation and shortcut objective on the selected shared backbone. Paper initial-state router; upstream router/update and hidden-alignment details differ."
+    },
+    "xmod": {
+      "url": "https://arxiv.org/abs/2609.34212",
+      "code_status": "Attached source archive and paper inspected and hashed; public Git revision remains unverified.",
+      "announced_code_url": "https://anonymous.4open.science/r/X-MoD/",
+      "port": "Attached-source routing, normalization, native score/FP32 balance arithmetic, direct residual gating, compact positions and 40*lambda summed auxiliary gradients aligned on a fixed common backbone; strict causal threshold evaluation retained.",
+      "attached_source": "xmod"
+    },
+    "schedulefree_plus": {
+      "url": "https://arxiv.org/pdf/2605.19095v1",
+      "local_file": "depth_cli.py",
+      "local_class": "AdamCScheduleFreePlusPaper",
+      "implementation": "Local implementation of Algorithm 1, PDF page 18; no vendored ScheduleFree+ source or repository pin.",
+      "algorithm_identifier": "schedulefree_plus_paper_algorithm1_v1",
+      "inspected_on": "2026-11-04",
+      "equations": [
+        "raw gradient-L1 EMA with one bias correction",
+        "one-based momentum annealing",
+        "linear gamma_t warmup",
+        "quadratic AdamC decay at y",
+        "bias-corrected Adam moments",
+        "c warmup then t^r max(alpha)^p averaging",
+        "evaluation x and training y"
+      ],
+      "interpretation": "Algorithm 1 takes precedence over prose: unsmoothed F+I numerator, decay at y. EMA default 0.9 follows the paper discussion.",
+      "extensions": [
+        "Unequal group LR multipliers with shared unweighted Polyak statistics",
+        "FP32/FP64 scalar reductions with native iterate/moment buffers",
+        "Skip grad=None parameters while advancing shared clocks",
+        "Explicit rejection of absent/sparse/sharded/nonfinite gradients and undefined zero denominators",
+        "Experimental AdamW linear-y decay and public PyTorch Muon compositions"
+      ],
+      "checkpoint_policy": "Policy version 5, gradient_policy=unclipped_schedulefree_v1; older ScheduleFree+ states require explicit optimizer reset from exported x.",
+      "license_note": "LICENSE_schedulefree retained for earlier adaptations; current AdamC equations implemented locally from the paper.",
+      "validation": {
+        "cpu_tests": 87,
+        "independent_algorithm1_cases": 32,
+        "updates_per_equation_case": 12,
+        "exact_end_to_end_resume_cases": 6,
+        "successful_training_invocations": 16,
+        "held_out_evaluations": 6,
+        "parsed_launcher_commands": 194,
+        "runtime": "Python 3.12, PyTorch 2.15.0+cpu, Transformers 5.20.2",
+        "limits": "Live Gloo initialization blocked by socket permissions. GPU/NPU and paper-scale convergence not verified."
+      },
+      "component_schedules": {
+        "cli": "--lr-schedule-groups",
+        "launcher": "LR_SCHEDULE_GROUPS",
+        "local_file": "depth_cli.py",
+        "semantics": "Identical ScheduleFree+ options share an owned-parameter Polyak statistic; differing options use separate policies. Non-ScheduleFree+ components use their own schedules.",
+        "status": "Blockwise ScheduleFree+ is experimental; full-model Algorithm 1 remains unchanged when no component overrides are supplied.",
+        "teacher": "Constant/linear/WSD on actual teacher updates, with explicit horizons for linear/WSD; no ScheduleFree+ teacher policy.",
+        "checkpoint": "Global-only formats unchanged; component assignments and counters recorded separately; mixed export averages only ScheduleFree+ parameters.",
+        "validation": {
+          "date": "2026-11-04",
+          "component_cpu_tests": 114,
+          "paper_regression_tests": 87,
+          "model_schedule_combinations": 64,
+          "global_optimizer_schedule_parity_cases": 24,
+          "exact_end_to_end_resume_cases": 5,
+          "previous_global_checkpoint_exact_continuation": true,
+          "successful_training_invocations": 13,
+          "held_out_evaluations": 5,
+          "launcher_dry_run_pair_counts": [
+            97,
+            29,
+            20,
+            1,
+            97
+          ],
+          "launcher_skip_resume_simulations": 61,
+          "changed_assignment_reset_and_remaining_horizon": "passed",
+          "runtime": "Python 3.12, PyTorch 2.15.0+cpu, Transformers 5.20.2",
+          "limits": "GPU/NPU/live distributed execution not rerun; blockwise ScheduleFree+ convergence unverified."
+        }
+      },
+      "stability": {
+        "default_max_lr_ratio": 1.0,
+        "ceiling": "Each CLI effective group LR is bounded by max_lr_ratio times its configured base LR; null restores uncapped rates.",
+        "paper_scope": "The ceiling is an explicit extension. The direct paper kernel is uncapped unless max_lr is supplied in parameter groups.",
+        "gradients": "Raw accumulated/rank-averaged gradients feed ScheduleFree+ statistics and moments. Only ordinary components and teachers are norm-clipped.",
+        "diagnostics": "Scaled finite norm reductions, named nonfinite-gradient rejection before any optimizer update, per-update effective/uncapped LR and cap-hit logs.",
+        "reported_failure": "All-model BF16 AdamC with accumulation 128, K=8, budgets 1.5/.75 and multiplier ratios 1:10:50; loss spikes before nonfinite clipping error.",
+        "limits": "Safety ceilings do not establish convergence or exact reproduction of the full LFM2.5-350M GPU run.",
+        "validation": {
+          "date": "2026-11-04",
+          "cpu_tests": 218,
+          "paper_regressions": 87,
+          "component_tests": 108,
+          "safety_tests": 23,
+          "old_tiny_bf16_failure": "Reproduced non-finite-gradient clipping exception after severe loss escalation.",
+          "guarded_tiny_bf16": {
+            "microsteps": 4096,
+            "accumulation": 128,
+            "optimizer_updates": 32,
+            "model_and_optimizer_finite": true,
+            "lm_loss_range": [
+              3.4326,
+              3.4758
+            ]
+          },
+          "matched_guarded_fp32_optimizer_updates": 4,
+          "exact_mixed_resume_and_evaluation_cases": 5,
+          "successful_new_policy_training_invocations": 15,
+          "launcher_pair_counts": [
+            97,
+            29,
+            20,
+            1,
+            97,
+            97
+          ],
+          "runtime": "Python 3.12, PyTorch 2.15.0+cpu, Transformers 5.20.2",
+          "limits": "Tiny CPU fixtures; no full pretrained GPU model, NPU, live distributed runtime or convergence validation."
+        }
+      }
+    },
+    "adamc": {
+      "url": "https://arxiv.org/abs/2506.02285",
+      "local_file": "depth_cli.py",
+      "port": "Algorithm 1: AdamW moments with corrected decay lr_t**2/peak_lr on linear weight matrices excluding embeddings/output heads; uncorrected decay elsewhere. Separate paper Algorithm 1 raw squared-LR convention under ScheduleFree+.",
+      "local_class": "AdamC"
+    }
+  },
+  "user_source": {
+    "filename": "token_dynamic_depth(20261021-153423).py",
+    "sha256": "467f40f766fcdfdbbded6f4a17dd124b1929ddfc1780c1289cea2bcd72ffd877"
+  },
+  "source_equivalence": {
+    "dense": {
+      "class": "DenseForCausalLM",
+      "verdict": "native-forward delegation; ordinary Llama logits/CE parity checked",
+      "transformers_version": "5.20.2"
+    },
+    "mor": {
+      "class": "MoRForCausalLM",
+      "verdict": "Token-choice core aligned and differential-tested in FP32/BF16; not full-model or paper-result equivalence",
+      "router_defaults": {
+        "type": "linear",
+        "bias": false,
+        "weight_init": "Normal(0, backbone initializer_range)",
+        "precision": "native backbone dtype",
+        "balance_weight": 0.1,
+        "z_loss_weight": 1e-05
+      },
+      "intentional_differences": [
+        "retained shared core",
+        "common pretrained initialization by default; scratch available for all methods",
+        "common mean shifted-target CE: fully labeled length-L upstream recipe scales LM by (L-1)/L; router objectives have equal accumulation scaling under equal-sized single-rank microbatches",
+        "globally pooled valid-token counts for loss-free updates instead of rank-local mean microbatch ratios",
+        "valid-token routing/statistics/objectives, correct original-row indexing and per-row rotary positions",
+        "causal attention across supported backends; upstream 2D-mask and batched 4D-compaction defects not reproduced",
+        "hybrid-backbone adapters and no persistent caches"
+      ],
+      "audit_date": "2026-10-22",
+      "loss_free_state": {
+        "bias_dtype": "native backbone/router dtype on construction and same-dtype checkpoint load; BF16 rounding intentionally retained",
+        "count_dtype": "torch.int64; floating checkpoint counts rejected without migration",
+        "update": "once per optimizer window; int64 global count sum; sign(sum(counts) - R*counts); FP32 increment accumulated in native bias",
+        "upstream_update": "rank-local mean of per-microbatch ratios; no cross-rank gathering in inspected training path",
+        "checkpoint_precision": "resume/evaluate with training dtype to preserve routing precision; requested dtype changes may change ties"
+      },
+      "published_vs_fallback_defaults": {
+        "published_recipe": {
+          "alpha": 1.0,
+          "balance_coefficient": 0.1,
+          "enabled_z_loss_coefficient": 1e-05,
+          "loss_free_u": 0.001
+        },
+        "code_fallbacks": {
+          "sigmoid_random_alpha": 0.1,
+          "balance_coefficient": 0.01,
+          "enabled_z_loss_coefficient": 0.001
+        },
+        "note": "Fallback z coefficient applies only when z-loss is enabled; explicit bundle coefficients do not switch with router type."
+      },
+      "upstream_framework_inspection": {
+        "deepspeed_0_16_4_engine": {
+          "url": "https://github.com/deepspeedai/DeepSpeed/blob/v0.16.4/deepspeed/runtime/engine.py",
+          "sha256": "b1a88338d3869223d7cba2aefefe21d5ded21831bc101877d529d7bf9fb244f6"
+        },
+        "transformers_4_52_4_trainer": {
+          "url": "https://github.com/huggingface/transformers/blob/v4.52.4/src/transformers/trainer.py",
+          "sha256": "3595e63ece37b3a8b7ae6e80231fe4014d1789e7ce373dda7b618593b736fcd7"
+        },
+        "transformers_4_52_4_losses": {
+          "url": "https://github.com/huggingface/transformers/blob/v4.52.4/src/transformers/loss/loss_utils.py",
+          "sha256": "e267f95c55fc3de55574ae5cdf99f9a537a51a64991cf96b2a0ba47b52e30cea"
+        },
+        "transformers_4_52_4_sdpa": {
+          "url": "https://github.com/huggingface/transformers/blob/v4.52.4/src/transformers/integrations/sdpa_attention.py",
+          "sha256": "5a2d607459531430503dd3cb1adc8778885037c1d0be7e6ca0e82a1a852f4d8b"
+        },
+        "transformers_4_52_4_training_args": {
+          "url": "https://github.com/huggingface/transformers/blob/v4.52.4/src/transformers/training_args.py",
+          "sha256": "44f06c5280e1bf688d14dda9bf845caadbb906b5bd0d5ec288109ba89ea977b8"
+        }
+      }
+    },
+    "anira": {
+      "class": "ANIRAForCausalLM",
+      "verdict": "Generic early/online core aligned and differential-tested; retained backbone and common runtime prevent full-model/paper-result equivalence",
+      "audit_date": "2026-10-23",
+      "target": "generic src/adaptive_compute; shared single-layer or separate-layer source core, retained-stack common-backbone adaptation",
+      "router": {
+        "pre_norm": "learned affine LayerNorm",
+        "hidden_width": "backbone intermediate_size",
+        "activation": "backbone hidden_act",
+        "up_bias": "backbone mlp_bias, false when absent",
+        "down_bias": true,
+        "initialization": "auto selects warm_start for pretrained and scratch for random; warm std .02 with early -5/+5 or online -10 output bias; scratch initializer_range and zero bias",
+        "early_logit_centering": true,
+        "early_core_input_norm": "learned RMSNorm after routing",
+        "online_core_input_norm": "learned RMSNorm before recurrence"
+      },
+      "precision": "float32 control arithmetic and temperature by default; explicit native option. Residual output cast preserves native backbone dtype; no premature STE gate cast. Common native backbone runtime is not upstream CUDA AMP.",
+      "inference_modes": [
+        "argmax",
+        "mean",
+        "median",
+        "cumulative_threshold"
+      ],
+      "depth_prior": "normalized exponential prior_base or explicit positive normalized anira_depth_prior; exact list length validated against run depth",
+      "kl_population": {
+        "default": "valid input tokens, excluding padding",
+        "options": [
+          "valid",
+          "all",
+          "labeled",
+          "next_token"
+        ],
+        "all": "generic source KL population, not full padded-model parity",
+        "labeled": "valid and labels != -100; valid fallback without labels",
+        "next_token": "valid adjacent predictor/target positions with labels[t+1] != -100; excludes final position"
+      },
+      "execution": "dense core at every configured loop in both training and evaluation; frozen exited states stay in attention context",
+      "intentional_differences": [
+        "retained-stack comparison rows and common pretrained checkpoint; single-layer and unshared topologies are optional",
+        "common padding exclusion and hybrid-backbone adapters; all-position KL does not reproduce padded states",
+        "common normalized accumulation, optimizer and CE-only benchmark scoring; labeled ANIRA forward includes KL",
+        "FP32 controls with common native backbone dtype, not upstream FP32-parameter CUDA BF16 autocast",
+        "persistent/depth-aware KV caches and separate natural-language latent/adapter architecture remain outside scope",
+        "depth-2 category candidates require fresh training and resource calibration"
+      ],
+      "separate_natural_language_path": {
+        "file": "natural_language/adaptive_retrofitted_llama/modeling_adaptive_retrofitted_llama.py",
+        "status": "outside this generic port",
+        "differences": [
+          "pretrained recurrent checkpoint",
+          "separate latent state initialization",
+          "per-iteration adapter over state/prelude concatenation",
+          "different output path"
+        ],
+        "launcher_example": {
+          "depth": 8,
+          "early_temperature": 0.1,
+          "prior_base": 1.01,
+          "compute_weight": 0.1
+        }
+      },
+      "upstream_runtime_pins": {
+        "torch": "2.6.0",
+        "transformers": "4.51.3"
+      },
+      "validation": {
+        "isolated_core_cases": 144,
+        "core_cases_scope": [
+          "early FP32",
+          "early BF16",
+          "online FP32"
+        ],
+        "result": "forward, weighted KL and checked gradients exact on controlled CPU fixtures",
+        "online_autocast": "FP32 state + BF16 CPU autocast train/eval forward and KL exact",
+        "native_bf16_online": "native boundary fixture remains aligned; FP32-control default intentionally resolves decisions at higher precision",
+        "cli": "four new-default early/online FP32/BF16 runs with exact resume and CE-only evaluation",
+        "limits": "no live CUDA/NPU, distributed or full-scale benchmark verification",
+        "core_controls": "explicit native routing for differential fixtures; new default uses FP32 controls",
+        "warm_start_cases": 4,
+        "unshared_core_cases": 4,
+        "real_llama_control_cases": 16,
+        "early_autocast": "FP32 states + CPU BF16 autocast native-control train/eval: exact outputs, weighted KL and checked gradients after removing gate cast",
+        "eager_decoder": "matched single-core Llama FP32/BF16 logits exactly equal to actual upstream decoder bodies",
+        "other_methods": "40 non-ANIRA SDPA cases match r18 exactly in checked state, logits, losses, gradients, metrics and profiles"
+      },
+      "evaluation": "labeled model total_loss=CE+weighted KL in train and eval; shared CLI NLL/perplexity remain CE-only, with weighted KL diagnostic",
+      "optimizer": "input RMSNorm in backbone group, router only in router group; common optimizer/lr/weight decay retained for all methods",
+      "positions": "valid padding-aware by default; absolute indices selectable",
+      "recurrence": "shared core_layers=1 matches single-layer structure; default retained stack is an adaptation; unshared requires core_layers=max_executions and no retained fraction"
+    },
+    "ponderlm3": {
+      "class": "PonderLM3ForCausalLM",
+      "audit_date": "2026-10-28",
+      "revision": "r29",
+      "verdict": "Paper mechanisms and predecessor mechanics aligned where specified; hybrid memory, common training recipe and underspecified choices remain explicit; no author v3 or benchmark parity claim.",
+      "router": "One bias-free Linear(H,K+1), normal initializer_range initialization; FP32 softmax and survival weights, w0 exactly one. Initialization distribution is a disclosed choice.",
+      "jacobi": "K progressive warm-up passes, explicit router/unmasked warm-up convention, sampled 2/3 training refinements or fixed count, plus final pass. Eval Jacobi always deterministic, hard-pruned and penalty-free.",
+      "embeddings": "auto scales only the shared ponderlm2 scratch recipe; explicit predecessor uses embedding-dtype tensor sqrt; no latent scaling.",
+      "attention": "Main-text execution-index weights [1,w1,...,wK]; additive log weights by default. Optional augmented Q/K/V includes original-QK scale compensation and zero value channels; exact-arithmetic equivalence only. SDPA selects eligible device kernels.",
+      "penalty": "Published sigmoid(-10*(CE-.5)) unchanged. floor primary, fractional_mean exposes sub-token discontinuity, fractional_mass is an explicitly modified-objective ablation. Per-depth CE/rho/requested mass, selected mass, active depths and empty selection logged. Global microbatch, not accumulation window.",
+      "inference": "cached sequential primary; recompute reference; deterministic jacobi diagnostic via approved recorded eval overrides. Zero-weight keys use exact -inf. No cross-forward Ponder cache.",
+      "hybrid": "Complete convolution shifts and DeltaNet state transitions interpolate between identity and candidate using survival weights. Zero weights remove history effects; one weights recover native state transitions. Sequential differentiable reference implementation, not optimized fused hybrid scan.",
+      "fairness": "Shared pretrained default retained. Optional predecessor Llama scratch initialization available equally to all methods; recipe-aware report and prior matching. Schema8 requires fresh runs. 51 cases and 31 T-BOLT ablations retained.",
+      "unresolved": "No author-v3 release verified. Figure7 indexing and Figure5 steps inconsistent; use documented execution interpretation. Penalty rounding/lambda/router init/eval path not fully specified. Hybrid state interpolation remains a port extension.",
+      "validation": "See r29 validation record; CPU fixtures are not full training or accelerator parity.",
+      "fusion": "FP32 products/cumulative sums for partial and full fusion in training and evaluation; cast before LM head; truncated mass is not renormalized.",
+      "scratch": "Shared recipe: +/-3sigma truncated normal sigma=sqrt(2/(5H)), output projections divided by sqrt(2L), RMSNorm eps .1 and untied embeddings. Hybrid or pretrained use rejected.",
+      "reporting": "Explicit total/additional steps and sequential-execution indicator; parallel policy counts separated from physical work.",
+      "validation_results": {
+        "core_cpu_cases": 24,
+        "hard_jacobi_cpu_cases": 24,
+        "exact_other_method_cases": 16,
+        "cached_recompute_max_fp32": 8.940696716308594e-08,
+        "cached_recompute_max_bf16": 0.0,
+        "predecessor_scaling_logits_fp32_bf16": "exact in fixed-final-depth fixture",
+        "identical_latent_fusion_fp32_bf16": "exact",
+        "all_peer_initial_backbone_tensors": "exact under shared recipe in FP32 and BF16",
+        "scratch_exact_resume": [
+          "dense",
+          "tbolt",
+          "ponderlm3"
+        ],
+        "pretrained_ponder_exact_resume": [
+          "float32",
+          "bfloat16"
+        ],
+        "global_penalty": "simulated collectives; no live distributed claim",
+        "gpu_npu_tested": false
+      }
+    },
+    "buddy": {
+      "class": "BUDDYForCausalLM",
+      "audit_date": "2026-10-27",
+      "verdict": "Paper mechanisms aligned on a controlled backbone; not author-code/bit parity or paper benchmark reproduction",
+      "planner": "Linear-SiLU-Linear per feature token then prompt-only mean pooling; width 32; actual projection reused; V default, K/K+V and later-feature mandatory-prefix ablations available",
+      "routing": "Request default: one prompt route in training/prefill, decode-time rerouting with fixed historical routes. Explicit causal mode retains per-token prefix routing. Labeled request/GRPO calls require a prompt mask or conditioning length and masked prompt targets.",
+      "budgets": "Training budget bank .5/.625/.75/.875/1; fixed evaluation .5/.75/1. Half-to-even ties; minimum-zero/main equation or minimum-one/C.2 clamp; report achieved usage. All 51 run names/order and 31 T-BOLT ablation definitions retained.",
+      "prior": "Runner defaults to Taylor omega .1, calibrated once per seed per invocation using the shared training dataset specification. Extra targets/work recorded separately; explicit none mode. Corpus PPL aggregates NLL before exp; all-layer scope default; configurable mean-absolute/absolute-mean Taylor, norm inclusion and rank-CDF/zscore composition.",
+      "grpo": "Optional separate predictor stage pools prompt only; rewards use response targets. Backbone/router frozen; all positive routable counts by default. Appendix C.4 objective and D.7 defaults group4/performance5/cost.05; entropy.01 remains disclosed. Figure13 plotted intervals do not prove five actions.",
+      "inference": "Active requests projected together with padded query-count work recorded; zero chronological skipped K/V slots; persistent all-attention caches. Common no-cache CLI replays historical routes for request continuation/generation; context-window overflow resets history.",
+      "training_cost": "Dense STE candidate work measured separately from logical depth. Prior-calibration input/target counts, forward matmul estimates and backward-pass counts embedded and reported separately; no total training cost equivalence claimed.",
+      "precision": "FP32 pooling/softmax and binary hard forward; native backbone dtype. Custom attention honors explicit FP32 rotary multiplication option; actual key/value dtypes retained under autocast.",
+      "fairness_adaptations": [
+        "Same conditioning-prefix supervision mask across all methods; runner defaults to one-quarter sequence length. This changes the common protocol and requires fresh schema7 comparisons.",
+        "Common full-backbone packed-LM training rather than paper Alpaca/LoRA.",
+        "Taylor calibration uses training sources rather than the held-out validation/test split; extra work/targets recorded. Different calibration packing length and distributed sharding need not produce identical training chunks.",
+        "Native convolution/DeltaNet history retained; persistent hybrid caches rejected.",
+        "Common benchmark CLI uses no-cache evaluation for every method; BUDDY preserves historical routes by replay.",
+        "Prior and optional GRPO costs are extra; category names do not establish measured resource matching."
+      ],
+      "underspecified_choices": [
+        "Mean pooling/GQA flattening and token-score-before-pooling ordering (Figure3/C.2 versus Section4.2.3).",
+        "Router/predictor Normal initialization, biases, exact widths and softmax STE Jacobian.",
+        "Stable lower-index routing ties and half-to-even budget rounding.",
+        "Taylor gradient aggregation, norm inclusion, and composition of rank-CDF/population-zscore prior normalization.",
+        "Key features post-RoPE; K+V sum; later feature layers create mandatory prefixes.",
+        "Attention-mask treatment of valid zero K/V slots.",
+        "Entropy coefficient."
+      ],
+      "validation": {
+        "runtime": "CPU torch 2.14.1+cpu, transformers 5.20.2, huggingface-hub 1.33.0, datasets 4.4.2, pyarrow 26.0.0",
+        "model_cases": 24,
+        "scope": "Tiny Llama/LFM2/Qwen3.5; FP32/BF16; eager/SDPA; request/causal; finite gradients, native full-depth agreement, activation-checkpoint output/gradient parity.",
+        "ste": "Independent full-block request STE reference and causal own-diagonal counterfactual candidates match.",
+        "cache": "Eight dtype/backend/routing combinations; additionally force changing routes and match cache, replay and incremental scorer histories.",
+        "features": "Nine K/V/K+V and feature-layer combinations; FP32 rotary option; FP32 master BF16 autocast path checked.",
+        "grpo": "Changing response tokens preserves prompt policy exactly; only predictor updated.",
+        "prior": "Four calibration variants preserve model state; corpus-PPL ranking counterexample corrected; norm-exclusion and constant-rank handling checked.",
+        "cli": "All eight methods train with equal supervised counts; FP32 router model/optimizer/data/RNG exact resume, GRPO-only updates, held-out conditional validation with exact token limits; BF16 prior CLI also checked.",
+        "preservation": "Other seven model/config pairs byte-identical; only three BUDDY routing fields change in matrix. Shell emits 51 train/eval pairs plus one prior per seed, with none-prior optout and separate baseline max steps.",
+        "not_verified": [
+          "GPU/NPU",
+          "FlashAttention",
+          "distributed execution",
+          "full pretrained benchmark/latency/total-FLOP matching"
+        ]
+      },
+      "ste": "Skipped requests use the full real attention+MLP candidate; inactive causal queries restore only their own K/V diagonal. Dense hypothetical candidates do not enter the hard-forward history.",
+      "code_ownership": "r27: BUDDYForCausalLM owns prior/parent preparation, calibration settings/artifact metadata, scoring-forward policy and request-history replay. Shared CLI owns input/output/data/work metering and invokes neutral model hooks; underlying mechanisms and schema unchanged."
+    },
+    "tloopformer": {
+      "class": "TLoopFormerForCausalLM",
+      "audit_date": "2026-10-23",
+      "verdict": "Source hard routing and full retained-stack recurrence by default; AMP-style clock/token-softmax controls; common backbone and combined training recipe remain explicit adaptations",
+      "routing": "per-sequence gather and reroute surviving current states; token-choice strict tail p[j+1:] > .5; all D bins retained for shortcuts; 0..D-1 core executions",
+      "modes": [
+        "token_choice",
+        "expert_choice",
+        "none"
+      ],
+      "router_architectures": [
+        "linear",
+        "H -> H//4 -> outputs with ReLU"
+      ],
+      "initialization": "auto: unit residual gates and zero scales for pretrained backbones; source Normal(0,.02) scratch modulation for random initialization or explicit source mode; retained base tensors unchanged",
+      "time": "FP32 clock/increments with low-precision weights by default; FP64 preserved; source FP32 CPU sinusoidal frequencies transferred to device",
+      "shortcut": "upstream utils.sample_short_trajectory Python RNG/discrete 1/D schedule; full trajectory explicitly D increments of 1/D",
+      "alignment": "valid-token MSE between final normalized hidden states; detached long teacher; no logit MSE",
+      "router_gradient": "hard default with grad=None and unchanged router parameters; optional STE also alters earlier backbone gradients",
+      "optimizer_ownership": "router network alone uses router group; time/delta/modulation use backbone group",
+      "source_limitations_handled": [
+        "expert kthvalue k=0 clamped to 1",
+        "router-disabled native BF16 mask index_put failure avoided",
+        "expert evaluation uses causal prefix scoring"
+      ],
+      "intentional_differences": [
+        "shared pretrained backbone, retained layer count, normalization/positions/hybrid mixers and valid-token padding protocol",
+        "common optimizer/training/shifted-label CE-only scoring and native backbone/master-weight precision",
+        "optional active-path STE ablation; not used by default comparison rows",
+        "dynamic module explicitly combined with separate static launcher shortcut recipe; upstream estimate_loss is static",
+        "persistent KV caches excluded for every comparison method; expert evaluation uses causal prefix scoring",
+        "pretrained_identity modulation is a continual-pretraining adaptation; source mode retains the inspected scratch initializer"
+      ],
+      "category_settings": "three D=3 token-choice rows use hard gradients, FP32 controls, auto modulation initialization and zero boundary decoder layers; retained fractions unchanged; require resource calibration",
+      "validation": {
+        "status": "passed r21 CPU source-component, precision, optimizer, continuation and experiment checks",
+        "source_core_cases": 80,
+        "source_forward_max_abs_error": {
+          "torch.float32": 0,
+          "torch.bfloat16": 0
+        },
+        "source_checked_gradient_max_abs_error": {
+          "torch.float32": 0,
+          "torch.bfloat16": 0
+        },
+        "literal_bf16_scope": "native control diagnostic; default promoted controls checked independently, not a CUDA-AMP runtime parity claim",
+        "clock_cases": 30,
+        "clock_depths": [
+          3,
+          6,
+          8,
+          12,
+          512
+        ],
+        "softmax_boundary_fixed": true,
+        "expert_aux_sequential_terms": 32,
+        "expert_aux_abs_difference": 0.0,
+        "hard_router_optimizer_cases": 4,
+        "discrete_schedule_cases": 250,
+        "time_embedding_cases": 6,
+        "real_backbone_cases": 18,
+        "exact_cli_resume_cases": 5,
+        "exact_resume_state": "model, optimizer, data/RNG and configuration",
+        "ordered_experiment_pairs": 51,
+        "unchanged_non_tloopformer_rows": 48,
+        "limits": "CPU zero-dropout source fixtures; no live CUDA/Ascend/distributed/DeepSpeed runtime or full-scale paper reproduction"
+      },
+      "recurrence": "default prelude=0, coda=0, core=0: all retained layers recurrent; retained fractions select a leading stack",
+      "control_precision": "float32 default for clock/token softmax/tail scores; native diagnostic preserves tensor/autocast policy; expert sigmoid remains native",
+      "auxiliary_reduction": "source sequential row/loop sum, no regrouping of loop subtotals",
+      "schedule_interface": "configured normalized full trajectory and sampled shortcuts; upstream steps keyword explicitly rejected",
+      "continual_pretraining_fix": {
+        "date": "2026-11-05",
+        "scope": "new pretrained runs start each retained block with native residual gates; BF16 ScheduleFree+ uses FP32 master iterates/moments by default",
+        "legacy": "source initialization and parameter state precision remain explicit; saved old precision is restored for exact resume"
+      }
+    },
+    "xmod": {
+      "class": "XMoDForCausalLM",
+      "audit_date": "2026-10-23",
+      "verdict": "Attached-source core aligned and differential-tested; common backbone/training and causal evaluation remain adaptations, not full-model or paper-result parity",
+      "source": "attached_sources.xmod",
+      "router": {
+        "norm": "RMSNorm eps=1e-6, FP32 gamma/statistics, native output",
+        "projection": "Linear(H,1,bias=True)",
+        "init_std": 0.006,
+        "bias": 0.0,
+        "full_decoder_bias_overrides_sparse_constructor": true
+      },
+      "balancing": "strength 1; FP32 unit counts within a sparse span; dense anchors reset None; first logits native, later FP32",
+      "selection": "source torch.topk on sigmoid scores, sorted=False; chronological gather; floor valid-token capacity; native probability threshold >=0.5 at inference",
+      "residual": "direct (attention_residual + mlp_residual) * scores * shape-[1] learned scale, cast to native before scatter-add",
+      "positions": "compacted arange for sparse blocks; native backbone rotary convention",
+      "auxiliary": "40 * routing_aux_weight * sum(per-layer valid-token BCE on balance-adjusted logits); trainer divides once by actual accumulation window",
+      "optimizer": "all parameters use common backbone LR; native gate matrices Muon-eligible, norm/bias/scale AdamW; shared AdamW fallback and DeepSpeed recipe",
+      "layout": "Standalone dense prefix 4, span 2, capacity 0.5 (A1K2 local pattern), final dense anchor; matrix explicitly retains span 4 and category capacities; complete lowercase layout overrides pattern without expanding the backbone",
+      "intentional_differences": [
+        "strict causal threshold, no batch-global maximum fallback",
+        "valid-token routing/loss/padding exclusion and empty-selection guard",
+        "fixed shared pretrained or common scratch backbone, native rotary convention and hybrid mixers; no capacity expansion/scaling-law reproduction",
+        "common optimizer/schedule/tokenizer/data and averaged CE/auxiliary gradients, including final partial accumulation windows",
+        "explicit auxiliary objective rather than incoming-gradient-independent CUDA-only AuxLossGrad; arbitrary external loss scaling is not identical",
+        "causal eager/SDPA and cache-free execution; no GPU/FA2/distributed parity claim",
+        "source checkpoint counter side effects intentionally excluded from metrics"
+      ],
+      "validation": {
+        "source_core_cases": 108,
+        "scope": "Actual attached source CPU eager bodies with matched blocks; FP32/BF16 training, 1/4 sparse layers, dense anchors, capacities 0.25/0.625/1 and accumulation 1/3/7. Earlier r22 train/eval fixtures are documented in README.",
+        "result": "Exact outputs; maximum checked FP32 gradient rounding difference 7.450580596923828e-09; no full-model bit-parity claim",
+        "regressions": [
+          "BF16 residual cancellation",
+          "native probability threshold ties",
+          "torch.topk ties",
+          "4-layer auxiliary gradient scaling at GA 1/4",
+          "FP32 counter promotion/reset",
+          "causal no-fallback and empty selection"
+        ],
+        "real_backbone_cases": 12,
+        "suffix_perturbations": 120,
+        "cli_exact_resume_cases": 4,
+        "non_xmod_preservation_cases": 43,
+        "cli_scope": "five microsteps, GA=2, final partial window, activation checkpointing; model/optimizer/data/RNG/config exact resume; CPU held-out CE evaluation",
+        "limitations": "CPU correctness only, no CUDA/FlashAttention/DeepSpeed/distributed training or full-scale resource calibration",
+        "runtime_substitutions": [
+          "unused FlashAttention import stub, never executed",
+          "single-process source logging/diagnostic storage",
+          "torch.cuda.current_device returns cpu only during source AuxLossGrad backward allocation"
+        ],
+        "r23": {
+          "source_core_training_cases": 108,
+          "aligned_target_cases": 48,
+          "hybrid_attention_cases": 8,
+          "real_backbone_runtime_cases": 12,
+          "cli_exact_resume_cases": 4,
+          "norm_and_rope_controlled_bit_parity": true,
+          "preserved_other_method_cases": 43,
+          "device": "CPU only",
+          "shared_scratch_cli_exact_resume_cases": 2
+        }
+      },
+      "checkpoint_policy": "fresh training required; no compatibility or migration path",
+      "precision": "Source FP32 RMS gamma/statistics and multiply-before-cast on ordinary backbone norms; FP32 RoPE application then native cast. Retains native epsilon, zero-centered norms, rotary convention and hybrid gated mixers. Optional native precision ablation.",
+      "supervision": "Common default L inputs and L separate next-token labels for every method, including auxiliary heads; look-ahead target never enters routing. Optional shifted-labels protocol is suite-wide.",
+      "initialization": "Shared pretrained default; shared random initialization_std=0.006 matches Linear/Embedding distributions and zero Linear biases, retaining architecture and tying. No X-MoD-only backbone reset.",
+      "diagnostics": "Valid-token threshold/top-k agreement per sparse layer and averaged, computed outside checkpointed blocks once per forward; does not duplicate source counter updates in recomputation."
+    }
+  },
+  "hybrid_adaptations": {
+    "supported_backbones": [
+      "llama",
+      "lfm2",
+      "qwen3_5_text"
+    ],
+    "default_model": "LiquidAI/LFM2.5-350M-Base",
+    "ponderlm3": "Survival weights gate softmax keys and full convolution/DeltaNet state transitions; zero-survival positions leave history unchanged. State interpolation is an explicit hybrid extension to the all-attention paper.",
+    "buddy": "Selected convolution x or DeltaNet V projection supplies a value proxy captured from actual native execution. Key/K+V require an attention feature layer. Later feature layers form a mandatory prefix. Native hybrid history retained; active requests gathered; persistent caches require all-attention; common no-cache request replay supported.",
+    "compaction": "Native convolution/DeltaNet runs on the compact selected sequence; rotary coordinates remain original.",
+    "equivalence": "These are further backbone adaptations, not official or fully equivalent reproductions."
+  },
+  "shared_runtime": {
+    "versions": {
+      "torch": "2.14.1+cpu",
+      "transformers": "5.20.2",
+      "huggingface-hub": "1.33.0",
+      "datasets": "4.4.2",
+      "pyarrow": "26.0.0"
+    },
+    "inspected_transformers_files_sha256": {
+      "models/lfm2/modeling_lfm2.py": "687b1e23bda679526d86c3429dfb39df1e92a6c86349fc76b617079e098aa264",
+      "models/qwen3_5/modeling_qwen3_5.py": "b4b17fe08d8d54da34a0fce78639666279ae7fd0a9e4ec06fce6602774707ca3",
+      "models/llama/modeling_llama.py": "affc6a4ab36b562a6b4c90b84c4e7939c5417a69ad7bd37e858be5583f189830"
+    }
+  },
+  "resource_comparison": {
+    "revision": "r29",
+    "categories": [
+      "c075_p050",
+      "c100_p075",
+      "c150_p100"
+    ],
+    "calibrated": false,
+    "compute_metric": "Executed forward Linear + dense-equivalent QK/AV estimate relative to Dense; incomplete for hybrid mixers, not total FLOPs",
+    "active_parameter_metric": "Primary-policy unique original decoder weights per input token; excludes embeddings/head/routers/auxiliary trajectories",
+    "new_adaptation": "Recurrent ports optionally select a prefix core under a parameter-weighted retained-decoder fraction; mandatory boundaries and one core layer remain",
+    "unavailable": "PonderLM-3 below active decoder fraction 1; Dense is a shared reference, not a low-budget variant",
+    "conditioning_protocol": "Same saved conditioning_tokens for every method; incompatible conditioning protocols cannot share a Dense reference. Prior/GRPO calibration work is extra and reported separately.",
+    "ponder_execution": "Sequential cache primary; deterministic hard-pruned Jacobi diagnostic still meters full parallel work. Explicit total/additional-step fields and sequential-execution indicator. Hybrid scalar updates remain outside partial matmul estimate.",
+    "initialization_protocol": "Pretrained default; optional shared hf/ponderlm2 scratch recipes recorded and matched against Dense. BUDDY prior recipe must match. Schema8."
+  },
+  "bundle_refactoring": {
+    "revision": "r27",
+    "date": "2026-10-27",
+    "model_name": "T-BOLT",
+    "causal_lm_class": "TBoltForCausalLM",
+    "stable_method_id": "tbolt",
+    "scope": "Behavior-preserving BUDDY ownership refactor: prior/parent preparation, prior artifact construction and request-history scoring moved to buddy_model.py; neutral hooks in model_common.py; CLI retains shared data/I/O/training/evaluation/metering. Schema7, prior-v2, all CLI options and all51 experiments unchanged.",
+    "validation": {
+      "exact_old_new_model_cases": 18,
+      "scope": "All eight methods, FP32/BF16, both BUDDY routing modes: exact logits/losses/gradients, scoring/metrics, Harness likelihood/rolling/generation. Prior/parent assets and command-level calibration checked; CLI resume and all-peer training checked.",
+      "not_verified": [
+        "GPU/NPU",
+        "distributed refactor parity",
+        "full-scale training/benchmark performance"
+      ],
+      "preparation_cases": 9,
+      "byte_identical_prior_paths": [
+        "training_stream",
+        "jsonl"
+      ],
+      "r26_checkpoint_exact_resume": true
+    }
+  },
+  "cli_entrypoint": {
+    "revision": "r27",
+    "file": "depth_cli.py",
+    "commands": [
+      "train",
+      "evaluate",
+      "summarize",
+      "cache-datasets",
+      "self-test",
+      "buddy-prior"
+    ]
+  },
+  "model_modules": {
+    "tbolt": {
+      "model": "depth_models/tbolt_model.py",
+      "config": "depth_models/tbolt_config.py"
+    },
+    "dense": {
+      "model": "depth_models/dense_model.py",
+      "config": "depth_models/dense_config.py"
+    },
+    "mor": {
+      "model": "depth_models/mor_model.py",
+      "config": "depth_models/mor_config.py"
+    },
+    "anira": {
+      "model": "depth_models/anira_model.py",
+      "config": "depth_models/anira_config.py"
+    },
+    "ponderlm3": {
+      "model": "depth_models/ponderlm3_model.py",
+      "config": "depth_models/ponderlm3_config.py"
+    },
+    "buddy": {
+      "model": "depth_models/buddy_model.py",
+      "config": "depth_models/buddy_config.py"
+    },
+    "tloopformer": {
+      "model": "depth_models/tloopformer_model.py",
+      "config": "depth_models/tloopformer_config.py"
+    },
+    "xmod": {
+      "model": "depth_models/xmod_model.py",
+      "config": "depth_models/xmod_config.py"
+    }
+  },
+  "attached_sources": {
+    "xmod": {
+      "audit_date": "2026-10-23",
+      "code_archive": {
+        "filename": "X-MoD code.zip",
+        "sha256": "cfc2c9cf8d5f031ac56ae6ec0b9d3815ed7533f28d2a01ba962048caadcf6b4a"
+      },
+      "paper": {
+        "filename": "X-MoD paper.pdf",
+        "sha256": "39e6c63df213e6708cccb8d7e36037404de713eb60a24cd75cfcd6b95d949bd8"
+      },
+      "git_commit": null,
+      "provenance": "User-supplied archive and paper; archive has no Git metadata. Anonymous site revision and repository release provenance are not independently established.",
+      "inspected_files_sha256": {
+        "README.md": "6f8cf144a8f1b7fe53467ac275db3853bfae6b887ae56a58fc1956bbb31e0d2b",
+        "models/Layer/LayerSparsity.py": "876b935324e46a2fcb58bad6178c2eaafe669a94570cf0a98d42141c6ec45e0b",
+        "models/base.py": "3e3b60f0d6db71ab925632212afafa04863c6e2e4859e3b9ccc74fdceb9ce246",
+        "models/decoder.py": "8517ded81f83adf16aeb40be4dc19732032f2ef8092fa4792f51f8083867e51e",
+        "models/ATTN/MLA.py": "a50c47f85c2782894f7c1fa3e235d4de1019dbb77a6431a435251a11ee33d5da",
+        "models/ATTN/RoPE.py": "6412cfc1a4a0dcea2360427b0d792050d9a564974fb3acfcff0b7092bafff1cb",
+        "models/FFN/mlp.py": "544b3de811fd015eac41d2628042f965af8ece6a09b852079dbabdf640f69a66",
+        "models/optim.py": "d31fc7a241571bf3799fb466957bc3c035dc1c92b1e9fc8cf6172061403cacc2",
+        "trainer.py": "eea4a5eb737f89253da831da52442b78e7f383896ef976522cb7f37af1a46591",
+        "main.py": "e2c71d62869f3d9ac16e08960f10fffebfab36d22fd16db224fd31701042b8ba",
+        "dataloader.py": "51ae71bf133470dfb3eefb4a85005032123100ce07b7d40e2064304fc8d714bb",
+        "configs/base.yaml": "085b79ccfe78135cb0604c31b6a7c5642ad7f83554640b3973bb13117f9b0640",
+        "configs/gqa/gqa1o4.yaml": "25cf073293c6a23611a6a8ba4888420aa58c042f1e78127407431d1e25ff390e",
+        "configs/gqa/gqa3o48-32k.yaml": "030834b007d7bffcf06bfd8d03b7e6346be57c50c1484392e65adcdc7060d906"
+      }
+    }
+  },
+  "bundle_revision": "r42",
+  "evaluation_datasets": {
+    "nanogpt_speedrun_fineweb": {
+      "verified_on": "2026-12-02 (America/Toronto)",
+      "repository": "HuggingFaceFW/fineweb",
+      "config": "sample-10BT",
+      "split": "train",
+      "text_field": "text",
+      "url": "https://huggingface.co/datasets/HuggingFaceFW/fineweb",
+      "preparation_script": "https://github.com/KellerJordan/modded-nanogpt/blob/master/data/fineweb.py",
+      "upstream_validation": "Default preparation uses GPT-2 tokenization, prepends end-of-text per document, and reserves the first 100,000,000-token shard for validation.",
+      "bundle_validation": "Deterministic raw-text stream prefix with the current model tokenizer, appended EOS, conditioning mask, and per-dataset scored-token cap.",
+      "scope": "Matches the source repository/configuration/split, not the exact Speedrun validation shard or scoring protocol. Training/tuning/base-model data disjointness is not established automatically."
+    }
+  }
+}
