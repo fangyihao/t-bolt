@@ -638,10 +638,11 @@ run_one() {
         local prior_file="${BUDDY_PRIOR_FILE}"
         [[ -z "${prior_file}" ]] || require_file "${prior_file}"
         if [[ -z "${prior_file}" ]]; then
+          # Shared training calibration, not a final-checkpoint evaluation result.
           prior_file="${TRAIN_ROOT}/buddy_taylor${TRAINING_PLAN_HASH:+_${TRAINING_PLAN_HASH:0:12}}_seed${seed}.json"
           if [[ -z "${BUDDY_CALIBRATED[${seed}]:-}" ]]; then
             if [[ -s "${prior_file}" && ( "${SKIP_EXISTING}" == "1" || -n "${resume_checkpoint}" ) ]]; then
-              log "REUSE BUDDY PRIOR: ${prior_file}"
+              log "REUSE BUDDY PRIOR: ${prior_file} (shared training calibration)"
             elif [[ -n "${resume_checkpoint}" ]]; then
               echo "ERROR: BUDDY resume needs its original prior: ${prior_file}. Restore that file or set BUDDY_PRIOR_FILE to the original artifact; automatic recalibration would change checkpoint provenance." >&2
               return 1
@@ -660,11 +661,13 @@ run_one() {
               [[ -n "${DATASET_CACHE_DIR}" ]] && prior_args+=(--dataset-cache-dir "${DATASET_CACHE_DIR}")
               [[ "${CACHE_TRAIN_DATASETS}" == "1" ]] && prior_args+=(--cache-train-datasets)
               [[ -z "${TRAINING_PLAN}" ]] || prior_args+=(--training-plan "${TRAINING_PLAN}")
+              log "CALIBRATE BUDDY PRIOR: ${prior_file} (shared training calibration)"
               run_cmd "${prior_args[@]}"
             fi
             BUDDY_CALIBRATED[${seed}]=1
           fi
         fi
+        log "BUDDY PRIOR FOR ${run_name}: ${prior_file}"
         train_args+=(--buddy-prior-file "${prior_file}")
       fi
       if [[ -n "${INITIALIZATION_STD}" ]]; then
@@ -694,7 +697,7 @@ run_one() {
     if [[ "${SKIP_EXISTING}" == "1" && "${trained}" == "0" ]] && evaluation_matches "${eval_json}" "${method}" "${checkpoint}"; then
       log "SKIP EVAL: ${run_name} (matching result is current for this checkpoint)"
     else
-      log "EVAL: ${run_name}"
+      log "EVAL: ${run_name} -> ${eval_json}"
       local eval_args=(
         "${PYTHON}" "${TRAIN_PY}" evaluate
         --num-devices "${EVAL_NUM_DEVICES}"

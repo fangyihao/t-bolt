@@ -5305,6 +5305,27 @@ also reporting it as untouched validation would not be a fair comparison here.
 construction cannot automatically acquire calibration data; it needs an artifact
 to enable a prior. `BUDDY_PRIOR_FILE` overrides automatic calibration.
 
+The Taylor JSON is a **training calibration artifact**, stored directly under
+`TRAIN_ROOT` because it is shared across BUDDY budget categories. It contains
+layer-importance scores and calibration provenance. With a training plan, its
+filename includes the first 12 characters of the plan hash; without a plan, that
+hash suffix is omitted. Final-checkpoint evaluation writes a separate JSON under
+`EVAL_ROOT`, named after the budget category and seed:
+
+| Artifact (with `OUTPUT_ROOT=./two_stage_runs`) | Purpose |
+| --- | --- |
+| `train/buddy_taylor_<plan-hash>_seed1234.json` | Shared Taylor training prior |
+| `train/port_buddy_c075_p050_seed1234/final.pt` | Trained BUDDY checkpoint for this category |
+| `eval/port_buddy_c075_p050_seed1234.json` | Validation and downstream evaluation results for that checkpoint |
+
+The prior is created before BUDDY training starts, so its presence does not imply
+that final-checkpoint evaluation has run. The launcher labels this step
+`CALIBRATE BUDDY PRIOR`, reports the prior used by each run, and includes the result
+path in its `EVAL` message. Evaluation runs after training succeeds when
+`RUN_EVAL=1`; an evaluation-only invocation uses `RUN_TRAIN=0 RUN_EVAL=1` with the
+existing checkpoint. Keep the prior in its training location for automatic
+resume, or supply its original file explicitly with `BUDDY_PRIOR_FILE`.
+
 ```bash
 python depth_cli.py buddy-prior --model LiquidAI/LFM2.5-350M-Base \
   --calibration-file train_calibration.jsonl --kind taylor \
