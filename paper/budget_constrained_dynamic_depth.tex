@@ -60,9 +60,8 @@ Teacher-Guided Routing Loss (TGR) supplies action preferences from a small
 spline KAN initialized to a saturating function of one-step block importance
 and execution depth. Slow bilevel updates adapt its costs through held-out LM
 loss after a temporary router step. Other analytical and measured-gain teachers
-provide ablation controls. Finally, additional recursive
-executions are stabilized using either fixed residual scaling or learnable
-ReZero-style residual gates.
+provide ablation controls. Finally, additional recursive executions use
+learnable ReZero-style residual gates.
 
 The resulting method can be viewed as an
 \emph{optimal-transport-inspired resource-allocation framework}
@@ -1521,73 +1520,21 @@ the bilevel construction alone is not a convergence or improvement guarantee.
 \subsection{Recursive Hidden-State Stabilization}
 % =====================================================================
 
-Repeatedly applying a Transformer block that was pretrained to execute once
-may progressively move its hidden states away from the representation
-distribution expected by downstream pretrained layers.
-
-We therefore preserve the first execution exactly and stabilize only
-additional recursive passes.
-
-For $j\geq2$, define the raw recursive residual update
-
-\begin{equation}
-\label{eq:recursive_delta}
-    \Delta H_l^{(j)}
-    =
-    \widetilde H_l^{(j)}
-    -
-    H_l^{(j-1)},
-\end{equation}
-
-where
-
-\begin{equation}
-    \widetilde H_l^{(j)}
-    =
-    F_l
-    \left(
-        H_l^{(j-1)}
-    \right).
-\end{equation}
-
-The stabilized recursive state is
-
+We use the Layer-and-recursion-specific ReZero gates of
+\citet[Sections~3.3--3.5]{fang2026beyondrecursiondepth}. The first execution
+remains $H_l^{(1)}=F_l(H_l^{(0)})$, while each additional execution uses
 \begin{equation}
 \label{eq:general_recursive_scaling}
-\boxed{
     H_l^{(j)}
-    =
-    H_l^{(j-1)}
-    +
-    \epsilon_{l,j}
-    \Delta H_l^{(j)},
-    \qquad
-    j\geq2.
-}
+    =H_l^{(j-1)}
+    +\alpha_{l,j}\left[F_l(H_l^{(j-1)})-H_l^{(j-1)}\right],
+    \qquad j\geq2.
 \end{equation}
-
-Here $\epsilon_{l,j}$ controls the magnitude of the representational update
-caused by recursion stage $j$.
-
-The first execution remains
-
-\begin{equation}
-\boxed{
-    H_l^{(1)}
-    =
-    F_l(H_l^{(0)}),
-}
-\end{equation}
-
-so action $1$ exactly preserves the original pretrained block computation.
-
-
-We adopt the fixed residual-scaling schedules and recursive ReZero gates
-studied by \citet{fang2026beyondrecursiondepth} to instantiate
-$\epsilon_{l,j}$ in Equation~\eqref{eq:general_recursive_scaling}.
-Appendices~\ref{app:fixed_recursive_scaling} and~\ref{app:rezero_recursion}
-summarize their use with T-BOLT's per-layer execution counts and resource
-constraints.
+Each unconstrained trainable scalar $\alpha_{l,j}$ starts at zero and is
+optimized without weight decay, so additional executions initially preserve
+the one-pass state. T-BOLT's router selects the execution count at each
+physical layer; the gates control update magnitude without changing the
+execution-count resource accounting.
 
 
 % =====================================================================
@@ -3689,96 +3636,6 @@ work must be disclosed. No results are asserted for these proposed ablations.
 
 
 % =====================================================================
-\section{Fixed Recursive-Residual Scaling}
-\label{app:fixed_recursive_scaling}
-% =====================================================================
-
-The uniform and normalized power-law schedules follow
-\citet[Appendix~B]{fang2026beyondrecursiondepth}. We retain their coefficients
-here to specify T-BOLT's use of Equation~\eqref{eq:general_recursive_scaling}.
-
-\subsection{Full-Strength Recursive Execution}
-
-The unscaled control sets $\epsilon_{l,j}=1$, giving
-$H_l^{(j)}=F_l(H_l^{(j-1)})$ on each additional execution.
-
-\subsection{Uniform Extra-Recursion Residual Scaling}
-\label{sec:uniform_residual_scaling}
-
-For $K>1$, the aggregate coefficient mass $\Lambda_R\geq0$ is distributed
-across the $K-1$ possible additional executions:
-\begin{equation}
-\label{eq:uniform_residual_scaling}
-\boxed{
-    \epsilon_{l,j}=\frac{\Lambda_R}{K-1},
-    \qquad j=2,\ldots,K.
-}
-\end{equation}
-
-\subsection{Normalized Power-Law Recursive-Residual Scaling}
-
-With decay exponent $\zeta\geq0$, the corresponding depth-dependent rule is
-\begin{equation}
-\label{eq:normalized_power_scaling}
-\boxed{
-    \epsilon_{l,j}
-    =\Lambda_R\frac{j^{-\zeta}}{\sum_{r=2}^{K}r^{-\zeta}},
-    \qquad j=2,\ldots,K.
-}
-\end{equation}
-Both schedules satisfy
-\begin{equation}
-\label{eq:uniform_scale_sum}
-    \sum_{j=2}^{K}\epsilon_{l,j}=\Lambda_R.
-\end{equation}
-This fixes coefficient mass, not cumulative hidden-state displacement, which
-depends on the residual vectors. In T-BOLT, $\Lambda_R$ is separate from
-$\rho_C$ and $\rho_P$: the router and resource projection determine execution
-counts and active parameters. The first execution is unscaled; for $K=1$
-there are no additional executions and neither schedule is evaluated.
-
-
-\section{Learnable ReZero-Style Recursive Residual Gates}
-\label{app:rezero_recursion}
-\label{sec:rezero_recursion}
-
-We use the Layer-and-recursion-specific ReZero parameterization of
-\citet[Sections~3.3--3.5]{fang2026beyondrecursiondepth}, building on
-ReZero~\citep{pmlr-v161-bachlechner21a}. Their Appendix~A gives the
-initialization and gradient analysis; we retain the definitions needed for
-T-BOLT here.
-
-\subsection{Gated Recursive Update}
-
-For physical layer $l$ and additional execution $j$, an unconstrained
-trainable scalar $\alpha_{l,j}\in\mathbb{R}$ sets
-$\epsilon_{l,j}=\alpha_{l,j}$:
-\begin{equation}
-\label{eq:rezero_recursive_update}
-\boxed{
-    H_l^{(j)}
-    =H_l^{(j-1)}
-    +\alpha_{l,j}\left[F_l(H_l^{(j-1)})-H_l^{(j-1)}\right],
-    \qquad j\geq2.
-}
-\end{equation}
-The first execution remains $H_l^{(1)}=F_l(H_l^{(0)})$.
-
-\subsection{Initialization and Pretrained Preservation}
-
-The default initialization is
-\begin{equation}
-\label{eq:rezero_init}
-    \alpha_{l,j}^{(0)}=\alpha_0=0.
-\end{equation}
-Thus any selected additional execution initially preserves the one-pass
-state, $H_l^{(j)}=H_l^{(1)}$ for $j\geq2$. In T-BOLT, the router selects an
-execution count separately at each physical layer, while these scalars set
-the applied update magnitude. A zero gate does not remove a selected
-execution from compute accounting. Gate parameters use a dedicated
-control-parameter group without weight decay.
-
-
 \section{Optimal-Transport Interpretation}
 \label{app:ot_interpretation}
 % =====================================================================
@@ -4768,7 +4625,7 @@ These diagnostics are recorded during training and evaluation to inspect
 recursive stability; they are detached measurements and do not contribute
 to the training objective. Let $h_{b,l,t}^{(j)}\in\mathbb R^d$ be the
 candidate hidden vector after execution $j$, including its residual
-scaling or gate, and let $h_{b,l,t}^{(0)}$ be the layer input. The one-pass
+gate, and let $h_{b,l,t}^{(0)}$ be the layer input. The one-pass
 reference is $h_{b,l,t}^{(1)}$. Here $b,l,t$ index the example, physical
 layer, and token, $j\in\{1,\ldots,K\}$ is the evaluated candidate depth,
 and $d$ is the hidden dimension. For the following token-level equations,
