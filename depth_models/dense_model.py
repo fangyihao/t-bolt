@@ -1,4 +1,4 @@
-"""Dense controlled-backbone port. See README_experiments.md for source equivalence."""
+"""Dense controlled-backbone port. See README.md for source equivalence."""
 from .dense_config import DenseConfig
 from .model_common import DepthCausalLM, RoutingStats, tail_sum, masked_mean, token_topk
 from .model_outputs import CausalLMResult, causal_ce

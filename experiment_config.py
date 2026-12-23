@@ -286,7 +286,7 @@ def main():
     p.add_argument("--suite", default="all", choices=("all", "baselines", "tbolt"))
     p.add_argument("--methods", default=" ".join(METHODS))
     p.add_argument("--categories", default="all")
-    p.add_argument("--readme", default=str(Path(__file__).with_name("README_experiments.md")))
+    p.add_argument("--readme", default=str(Path(__file__).with_name("README.md")))
     args = p.parse_args()
     try:
         matrix, specs = load_matrix(args.matrix)

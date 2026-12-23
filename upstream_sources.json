@@ -1,6 +1,6 @@
 {
   "verified_on": "2026-10-21 (America/Toronto)",
-  "purpose": "Pinned source-equivalence audit for controlled-backbone ports. Full dynamic-model upstream numerical parity and paper benchmarks were not established. See README_experiments.md.",
+  "purpose": "Pinned source-equivalence audit for controlled-backbone ports. Full dynamic-model upstream numerical parity and paper benchmarks were not established. See README.md.",
   "repositories": {
     "mor": {
       "url": "https://github.com/raymin0223/mixture_of_recursions.git",

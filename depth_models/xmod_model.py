@@ -2,7 +2,7 @@
 
 The backbone, padding protocol and optimizer recipe are shared with the other
 comparisons. Evaluation keeps a causal threshold instead of the source's
-batch-global maximum fallback. See README_experiments.md for exact scope.
+batch-global maximum fallback. See README.md for exact scope.
 """
 import math
 import torch

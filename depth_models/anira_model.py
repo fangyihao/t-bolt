@@ -2,7 +2,7 @@
 
 Reference: merlresearch/ANIRA at 38cc6a3, src/adaptive_compute. This is
 not the separate pretrained natural_language latent/adapter architecture.
-See README_experiments.md for common training, padding and cache conventions.
+See README.md for common training, padding and cache conventions.
 """
 import math
 from itertools import chain

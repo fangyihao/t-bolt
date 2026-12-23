@@ -6,7 +6,7 @@ set -euo pipefail
 # Compute and active-parameter ratios are exact expected targets for the
 # differentiable projection, not merely one-sided upper bounds.
 #
-# Runs every training configuration documented in README_experiments.md and,
+# Runs every training configuration documented in README.md and,
 # after each training run, evaluates the resulting final.pt on:
 #   1) held-out validation NLL / perplexity
 #   2) LAMBADA, HellaSwag, PIQA, WinoGrande, ARC-Easy, ARC-Challenge, MMLU

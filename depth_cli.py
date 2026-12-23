@@ -15,7 +15,7 @@ local checkpoint, or another AutoModelForCausalLM-compatible model.
 
 Comparison extension: --method selects tbolt (default), dense, mor, anira,
 ponderlm3, buddy, tloopformer or xmod. Dynamic baseline ports support Llama, LFM2
-and Qwen3.5 text backbones. See README_experiments.md for provenance, native controls and limitations.
+and Qwen3.5 text backbones. See README.md for provenance, native controls and limitations.
 The routing description below applies specifically to --method tbolt.
 
 Generalized routing actions
@@ -6213,7 +6213,7 @@ def build_parser() -> argparse.ArgumentParser:
                          help="Compute target relative to Dense; reporting only, not an enforced compute budget")
     train_p.add_argument("--comparison-active-parameter-target", type=float, default=None,
                          help="Reporting target for parameter-weighted logical decoder usage")
-    train_p.add_argument("--method-options", dest="method_options", default="{}", help="JSON object or JSON file of method-specific controls; see README_experiments.md")
+    train_p.add_argument("--method-options", dest="method_options", default="{}", help="JSON object or JSON file of method-specific controls; see README.md")
     train_p.add_argument("--initialization", choices=["pretrained", "random"], default="pretrained")
     train_p.add_argument("--initialization-recipe", choices=["hf", "ponderlm2"], default="hf",
                          help="Shared scratch recipe for all methods; ponderlm2 requires a Llama backbone and random initialization")

@@ -2,7 +2,7 @@
 
 The dynamic source supplies routing/modulation; its separate static launcher
 supplies the discrete shortcut objective. Hard routing is the default; optional
-active-path STE is an ablation. See README_experiments.md for remaining limits.
+active-path STE is an ablation. See README.md for remaining limits.
 """
 import math
 import random
