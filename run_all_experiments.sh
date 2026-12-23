@@ -2,7 +2,7 @@
 set -euo pipefail
 
 # ============================================================================
-# T-BOLT unified experiment pipeline: 20 comparison runs + 81 T-BOLT ablation/sweep runs per seed
+# T-BOLT unified experiment pipeline: 20 comparison runs + 73 T-BOLT ablation/sweep runs per seed
 # Compute and active-parameter ratios are exact expected targets for the
 # differentiable projection, not merely one-sided upper bounds.
 #
@@ -12,8 +12,8 @@ set -euo pipefail
 #   2) LAMBADA, HellaSwag, PIQA, WinoGrande, ARC-Easy, ARC-Challenge, MMLU
 #
 # Usage:
-#   bash run_all_experiments.sh  # all 101; automatic 1% document holdout by default
-#   EXPERIMENT_SUITE=tbolt bash run_all_experiments.sh  # 81 T-BOLT ablations/sweeps, including 35 teacher runs
+#   bash run_all_experiments.sh  # all 93; automatic 1% document holdout by default
+#   EXPERIMENT_SUITE=tbolt bash run_all_experiments.sh  # 73 T-BOLT ablations/sweeps, including 35 teacher runs
 #   EXPERIMENT_SUITE=tbolt EXPERIMENT_FILTER='teacher_*' bash run_all_experiments.sh  # teacher subset
 #   EXPERIMENT_SUITE=baselines bash run_all_experiments.sh  # 20 grouped comparison configurations
 #
@@ -211,7 +211,7 @@ DTYPE="${DTYPE:-bfloat16}"
 DEVICE="${DEVICE:-}"
 ATTN_IMPLEMENTATION="${ATTN_IMPLEMENTATION:-}"
 
-# Shared fallbacks; every D-H manifest row explicitly pins both budgets.
+# Shared fallbacks; every E-H manifest row explicitly pins both budgets.
 # Use a fresh OUTPUT_ROOT when changing experiment budgets/settings.
 COMPUTE_BUDGET="${COMPUTE_BUDGET:-0.75}"
 PARAMETER_BUDGET="${PARAMETER_BUDGET:-0.50}"
@@ -1115,4 +1115,4 @@ log "Selected configurations across all seeds: ${RUN_COUNT}"
 log "All requested training/evaluation jobs completed."
 log "Training outputs: ${TRAIN_ROOT}"
 log "Evaluation JSON: ${EVAL_ROOT}"
-log "D-H run names include compute/active-parameter budget suffixes; native Dense uses baseline_<case>_seed<seed>; research ports use port_<case>_seed<seed>."
+log "E-H run names include compute/active-parameter budget suffixes; native Dense uses baseline_<case>_seed<seed>; research ports use port_<case>_seed<seed>."

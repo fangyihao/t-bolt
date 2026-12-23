@@ -38,14 +38,14 @@ Install the appropriate device-specific PyTorch build before the remaining
 
 ## Experiment and evaluation guide
 
-**Updated 11 December 2026.** The unified suite contains 101 configurations per seed: 20 grouped comparisons and 81 T-BOLT ablations/sweeps. The launcher and Python CLI default to AdamC with ScheduleFree+, using a local implementation of the paper's Algorithm 1 and explicit default LR ceilings for continual pretraining. Optimizer ownership remains configurable, including experimental AdamW/Muon ScheduleFree+ adaptations.
+**Updated 23 December 2026.** The unified suite contains 93 configurations per seed: 20 grouped comparisons and 73 T-BOLT ablations/sweeps. The launcher and Python CLI default to AdamC with ScheduleFree+, using a local implementation of the paper's Algorithm 1 and explicit default LR ceilings for continual pretraining. Optimizer ownership remains configurable, including experimental AdamW/Muon ScheduleFree+ adaptations.
 
 Periodic validation uses every native training rank. Final checkpoint evaluation
 uses `NUM_DEVICES` by default, with an independent `EVAL_NUM_DEVICES` override.
 Complete scoring batches are preserved across workers; see distributed validation
 and checkpoint evaluation below.
 
-Current checks cover all 101 generated train/evaluate command pairs, baseline
+Current checks cover all 93 generated train/evaluate command pairs, baseline
 architecture/prior/capacity resolution, finite model gradients, exact checkpoint
 continuation and resource reports. The preceding KAN checks cover fits,
 hypergradients, K=1 continuation, zero-rate priors and no-TGR controls.
@@ -58,7 +58,7 @@ performed for this default change.
 Use a fresh output root to test this change. `TBOLT_BUDGET_SCOPE=layer` retains
 uniform per-layer targets for comparison; see Exact resource-target semantics.
 
-Sections 6.D–6.H share primary budgets of compute=1.50 and active-parameter=0.75,
+Sections 6.E–6.H share primary budgets of compute=1.50 and active-parameter=0.75,
 with targeted checks at compute=1.00 or 2.25. Their run tables show explicit
 budgets; use a fresh output root for these changed-budget experiments.
 
@@ -71,7 +71,7 @@ The default uses fixed affine bounds `[-280,196]` and TGR weight
 `9.843426883308716`. KAN initialization covers skip, once and recursive actions.
 
 The launcher still defaults to the full suite (`EXPERIMENT_SUITE=all`,
-`EXPERIMENT_FILTER='*'`). All general T-BOLT comparisons and sections B–G
+`EXPERIMENT_FILTER='*'`). All general T-BOLT comparisons and sections B–C and E–G
 use the saturating-initialized KAN and the common affine envelope/TGR weight.
 At K=1 it learns skip/once costs, with no repeat-shape regularizer. Section E
 varies the saturating prior's initialization rate eta; the KAN then learns the
@@ -715,10 +715,10 @@ holdout is model-selection data, not untouched evaluation data.
 ### One experiment matrix for all ablations and sweeps
 
 `comparison_matrix.json` now contains every experiment. Teacher-cost ablations
-are section H of the same matrix and README, following sections B–G. The separate
-teacher manifest has been removed. `EXPERIMENT_SUITE=all` includes all 101 runs;
-`tbolt` includes all 81 ablations/sweeps; `baselines` remains the 20 comparisons.
-Use `EXPERIMENT_FILTER='teacher_*'` for just the 35 teacher runs. Every D–H run name includes its compute and active-parameter budget suffix. Scaling-law equations and KAN architecture have changed; use a fresh `OUTPUT_ROOT` for these comparisons. Retained run names are unchanged, so existing `final.pt` files would otherwise be skipped. Equation provenance rejects incompatible checkpoint continuation. Removed runs are no longer selected; existing result files are left in place.
+are section H of the same matrix and README, following sections B–C and E–G. The separate
+teacher manifest has been removed. `EXPERIMENT_SUITE=all` includes all 93 runs;
+`tbolt` includes all 73 ablations/sweeps; `baselines` remains the 20 comparisons.
+Use `EXPERIMENT_FILTER='teacher_*'` for just the 35 teacher runs. Every E–H run name includes its compute and active-parameter budget suffix. Scaling-law equations and KAN architecture have changed; use a fresh `OUTPUT_ROOT` for these comparisons. Retained run names are unchanged, so existing `final.pt` files would otherwise be skipped. Equation provenance rejects incompatible checkpoint continuation. Removed runs are no longer selected; existing result files are left in place.
 
 Before starting pending bilevel training, the launcher checks that automatic
 partitioning is enabled or an explicit disjoint tuning source is supplied.
@@ -757,7 +757,7 @@ The default KAN and most section H rows use weight `9.843426883308716`;
 explicit analytical-reference controls retain weight 1. The TGR name applies
 to all teacher families. A no-TGR control disables only this weighted contribution;
 other auxiliary losses remain active, and the unweighted `tgr` diagnostic may
-still be nonzero. The manifest retains 101 configurations and 35 teacher cases.
+still be nonzero. The manifest retains 93 configurations and 35 teacher cases.
 The five zero-weight run identifiers are now
 `ablation_no_tgr_c150_p075`, `ablation_no_tgr_c100_p075`,
 `teacher_no_tgr_c150_p075`, `teacher_kan_saturating_no_tgr_c100_p075`, and
@@ -1357,11 +1357,11 @@ listed in section 6.
 
 **T-BOLT** means **Token-aware, Budget-constrained, Optimal-transport-inspired Looped Transformer**. It allocates dynamic depth to token–layer positions through skipping and repeated execution of shared layers. This is the consolidated guide for T-BOLT and its seven comparison baselines. The experiment/checkpoint method ID is `tbolt`. It incorporates the original experiment README, the baseline implementation/repository notes, and the validation record.
 
-**Default shell suite: 101 configurations per seed — 20 grouped comparison runs followed by 81 T-BOLT ablations and sweeps, including 35 teacher-cost runs.** The baselines are Dense, MoR, ANIRA, PonderLM-3, BUDDY, T-LoopFormer and X-MoD. D–H run names include the explicit budgets listed in section 6. Research ports use `port_*` names; the shared native Dense run is `baseline_dense_reference`. They are controlled-backbone research ports, not verified reproductions of the papers' reported results.
+**Default shell suite: 93 configurations per seed — 20 grouped comparison runs followed by 73 T-BOLT ablations and sweeps, including 35 teacher-cost runs.** The baselines are Dense, MoR, ANIRA, PonderLM-3, BUDDY, T-LoopFormer and X-MoD. E–H run names include the explicit budgets listed in section 6. Research ports use `port_*` names; the shared native Dense run is `baseline_dense_reference`. They are controlled-backbone research ports, not verified reproductions of the papers' reported results.
 
 This is the bundle’s single README and experiment guide.
 
-The **primary paper configuration is now `K=8` (`--max-executions 8`)**. The same code also supports `K=1`, `K=2`, `K=4`, resource-budget sweeps, recursive-stability comparisons, saturating-prior rate sweeps, ablations, and downstream evaluation.
+The **primary paper configuration is now `K=8` (`--max-executions 8`)**. The same code also supports `K=1`, `K=2`, `K=4`, resource-budget sweeps, saturating-prior rate sweeps, objective and entropy ablations, and downstream evaluation.
 
 ## Files
 
@@ -1378,7 +1378,7 @@ The **primary paper configuration is now `K=8` (`--max-executions 8`)**. The sam
 | `depth_models/model_outputs.py` | CausalLM result interface and masked next-token loss |
 | `depth_models/__init__.py` | Python package declaration; no import-time model construction |
 | `run_all_experiments.sh` | Sole experiment launcher, preserving skip/resume/cache behavior and per-method step limits |
-| `comparison_matrix.json` | Unified manifest for 101 experiments, including all 81 T-BOLT ablations/sweeps and three comparison categories |
+| `comparison_matrix.json` | Unified manifest for 93 experiments, including all 73 T-BOLT ablations/sweeps and three comparison categories |
 | `depth_models/teacher_equations.py`, `depth_models/teacher_costs.py` | Equation/plugin interface, bounded coefficients and fixed affine normalization |
 | `depth_models/teacher_kan.py` | Bounded spline KAN, deterministic analytical fitting, frozen references and outer regularization |
 | `depth_models/teacher_hyperopt.py` | One-step router hypergradients, causal tuning objective and tuning-state checkpointing |
@@ -1530,8 +1530,8 @@ ownership of the input norm. Start fresh ANIRA runs with these defaults. Saved c
 must include every current field; incomplete records are rejected, not filled
 with new defaults. Use earlier checkpoints with their originating bundle.
 
-All 101 experiments are in `comparison_matrix.json`; the default launcher
-selects 20 grouped comparison cases and 81 T-BOLT ablations/sweeps. `MAX_STEPS`
+All 93 experiments are in `comparison_matrix.json`; the default launcher
+selects 20 grouped comparison cases and 73 T-BOLT ablations/sweeps. `MAX_STEPS`
 controls T-BOLT, and `BASELINE_MAX_STEPS` controls the seven literature methods.
 No extra training runner is introduced.
 
@@ -1708,8 +1708,8 @@ Verification fixtures remain outside the source bundle.
 
 | `EXPERIMENT_SUITE` | Configurations per seed | Default model | Default output root |
 | --- | ---: | --- | --- |
-| `all` (default) | 101 | `LiquidAI/LFM2.5-350M-Base` | `paper_experiments_all/LFM2.5-350M-Base` |
-| `tbolt` | 81 T-BOLT ablations/sweeps | `LiquidAI/LFM2.5-350M-Base` | `paper_experiments_k8/LFM2.5-350M-Base` |
+| `all` (default) | 93 | `LiquidAI/LFM2.5-350M-Base` | `paper_experiments_all/LFM2.5-350M-Base` |
+| `tbolt` | 73 T-BOLT ablations/sweeps | `LiquidAI/LFM2.5-350M-Base` | `paper_experiments_k8/LFM2.5-350M-Base` |
 | `baselines` | 20 comparison runs, including 3 T-BOLT | `LiquidAI/LFM2.5-350M-Base` | `paper_experiments_baselines/LFM2.5-350M-Base` |
 
 `MODEL` and `OUTPUT_ROOT` override these defaults. Default output roots include
@@ -1720,7 +1720,7 @@ before training. All selected methods use the same model, tokenizer, data,
 optimizer and evaluation; their step limits can be overridden as described below.
 
 ```bash
-# Review all 101 training/evaluation command pairs without launching models.
+# Review all 93 training/evaluation command pairs without launching models.
 DRY_RUN=1 SEEDS=1234 MAX_STEPS=10 WANDB_MODE=disabled bash run_all_experiments.sh
 
 # The default reserves 1% of DATASETS; tune fraction/seed are optional overrides.
@@ -1738,7 +1738,7 @@ MODEL=Qwen/Qwen3.5-0.8B bash run_all_experiments.sh
 # A different training allowance for Dense and the six literature ports.
 MAX_STEPS=10000 BASELINE_MAX_STEPS=20000 bash run_all_experiments.sh
 
-# All 81 T-BOLT ablations/sweeps, including teacher costs.
+# All 73 T-BOLT ablations/sweeps, including teacher costs.
 EXPERIMENT_SUITE=tbolt bash run_all_experiments.sh
 
 # Only the grouped comparisons: 17 literature runs plus 3 T-BOLT runs.
@@ -1777,7 +1777,7 @@ only the dynamic literature candidates. `EXPERIMENT_SUITE=baselines` selects all
 20 grouped comparisons. `BASELINE_METHODS` includes `tbolt` by default; set it to
 `dense mor anira ponderlm3 buddy tloopformer xmod` to omit the grouped T-BOLT runs.
 `COMPARISON_CATEGORIES=c075_p050,c100_p075` selects categories while retaining
-the selected shared Dense reference. The separate B–G T-BOLT ablations are not
+the selected shared Dense reference. The separate B–C and E–G T-BOLT ablations are not
 filtered by `COMPARISON_CATEGORIES`.
 
 Run names determine output and automatic resume/skip paths. Category controls
@@ -2507,16 +2507,16 @@ WANDB_MODE=online \
 bash run_all_experiments.sh
 ```
 
-With `EXPERIMENT_SUITE=all`, the script launches **101 training configurations per
-seed** (20 grouped comparisons + 81 T-BOLT ablations/sweeps), followed by evaluation of every completed
-`final.pt`. The counts are 81 for `tbolt` and 20 for `baselines`, before method/glob
+With `EXPERIMENT_SUITE=all`, the script launches **93 training configurations per
+seed** (20 grouped comparisons + 73 T-BOLT ablations/sweeps), followed by evaluation of every completed
+`final.pt`. The counts are 73 for `tbolt` and 20 for `baselines`, before method/glob
 filtering or adding custom matrix variants.
 
 ## 6. Full experiment matrix
 
-### Budgets for sections 6.D–6.H
+### Budgets for sections 6.E–6.H
 
-All primary D–H runs use **K=8, compute=1.50 and active-parameter=0.75**.
+All primary E–H runs use **K=8, compute=1.50 and active-parameter=0.75**.
 These are logical expected resource ratios: an action of depth `a` costs `a`
 block executions and activates the block if `a>0`. Thus `C/P` is the expected
 number of executions conditional on activation. The primary setting allows
@@ -2526,7 +2526,6 @@ a compute saving. These settings are experiment designs, not measured optima.
 
 | Sections | Primary (C, P) | Additional (C, P) | Scope |
 | --- | --- | --- | --- |
-| D — Stabilization | (1.50, 0.75) | (2.25, 0.75) | All four variants; deeper-recursion stress check |
 | E — Saturating prior | (1.50, 0.75) | (2.25, 0.75) | Four initialization rates; deeper-recursion stress check |
 | F — Objectives | (1.50, 0.75) | (1.00, 0.75) | Full bilevel KAN model plus no-TGR and no-survival controls |
 | G — Entropy | (1.50, 0.75) | (1.00, 0.75) | All four weights; Dense logical compute check |
@@ -2543,24 +2542,24 @@ optimizer and schedule fixed within each matched comparison. The original
 fixed-teacher reference in H differs in normalization; use `teacher_power_fixed_c150_p075`
 as the matched control for learned-teacher comparisons.
 
-Each D–H row explicitly pins both budgets in the manifest, overriding the
+Each E–H row explicitly pins both budgets in the manifest, overriding the
 launcher's `COMPUTE_BUDGET` and `PARAMETER_BUDGET` fallbacks. Those fallbacks and
 the A–C definitions are retained. Edit `comparison_matrix.json` to change a
 row's budgets, keeping its top-level values and `overrides` consistent, then
 run `python experiment_config.py readme` to regenerate the tables.
 
-All D–H run names follow `<variant>_cNNN_pNNN`, where `NNN` is the
+All E–H run names follow `<variant>_cNNN_pNNN`, where `NNN` is the
 budget ratio multiplied by 100. Primary runs end in `_c150_p075`; additional
 checks end in `_c100_p075` or `_c225_p075`. For example,
-`stability_uniform_c150_p075` and `stability_uniform_c225_p075` identify the
+`dmu_eta1_c150_p075` and `dmu_eta1_c225_p075` identify the
 primary and stress settings. The common-envelope power control is
 `teacher_power_fixed_c150_p075`. The separate original-normalization reference
-run has been removed. Every Run cell in D–H is an actual manifest identifier
+run has been removed. Every Run cell in E–H is an actual manifest identifier
 usable with `EXPERIMENT_FILTER`.
 
 The launcher appends `_seed<seed>` to these names for training directories and
 evaluation files. For example, seed 1234 produces
-`stability_uniform_c150_p075_seed1234`. Primary run names have changed, so old
+`dmu_eta1_c150_p075_seed1234`. Primary run names have changed, so old
 unsuffixed output directories are not automatically discovered or migrated.
 Use a fresh output root; explicit resume remains available with a compatible
 checkpoint and the same saved settings.
@@ -2605,8 +2604,8 @@ an additional method adaptation and is not silently introduced here.
 Each category includes `compare_tbolt_<category>` and `port_<method>_<category>`,
 including the MoR runs `port_mor_<category>`.
 There are 6 + 6 + 7 candidates plus one Dense reference: **20 runs**.
-Sections B–G contain **46 T-BOLT ablation/sweep configurations**.
-Section H contains **35 teacher-cost ablations/sweeps**, giving **81** in total.
+Sections B–C and E–G contain **38 T-BOLT ablation/sweep configurations**.
+Section H contains **35 teacher-cost ablations/sweeps**, giving **73** in total.
 
 | Method | Low / middle / high controls | What is matched and what remains to measure |
 | --- | --- | --- |
@@ -2846,23 +2845,6 @@ All depth settings use the saturating-initialized bilevel KAN with the shared le
 | `depth_k2` | 2 | `compute_budget_ratio=0.75`; `parameter_budget_ratio=0.5`; `recursive_residual_scaling=learnable_rezero` |
 | `depth_k4` | 4 | `compute_budget_ratio=0.75`; `parameter_budget_ratio=0.5`; `recursive_residual_scaling=learnable_rezero` |
 | `depth_k8` | 8 | `compute_budget_ratio=0.75`; `parameter_budget_ratio=0.5`; `recursive_residual_scaling=learnable_rezero` |
-
-### D. Recursive-state stabilization at K=8
-
-Compare residual-update scaling with all other shared settings held fixed. Four primary runs use compute=1.50 and active-parameter=0.75; four matched stress runs use compute=2.25 and active-parameter=0.75. All use K=8.
-
-These runs use the default saturating-initialized KAN with bilevel AdamW updates at LR=1e-6, every 100 real optimizer updates after a 100-update warmup, common affine bounds [-280,196], and TGR weight 9.843426883308716.
-
-| Run | K | Compute | Active parameters | Other overrides to shared settings |
-| --- | ---: | ---: | ---: | --- |
-| `stability_none_c150_p075` | 8 | 1.50 | 0.75 | `recursive_residual_scaling=none` |
-| `stability_uniform_c150_p075` | 8 | 1.50 | 0.75 | `recursive_residual_scaling=uniform`; `recursive_residual_scale_budget=1.0` |
-| `stability_normalized_power_c150_p075` | 8 | 1.50 | 0.75 | `recursive_residual_scaling=normalized_power`; `recursive_residual_scale_budget=1.0`; `recursive_residual_scale_exponent=1.0` |
-| `stability_learnable_rezero_c150_p075` | 8 | 1.50 | 0.75 | `recursive_residual_scaling=learnable_rezero`; `recursive_residual_learnable_init=0.0` |
-| `stability_none_c225_p075` | 8 | 2.25 | 0.75 | `recursive_residual_scaling=none` |
-| `stability_uniform_c225_p075` | 8 | 2.25 | 0.75 | `recursive_residual_scaling=uniform`; `recursive_residual_scale_budget=1.0` |
-| `stability_normalized_power_c225_p075` | 8 | 2.25 | 0.75 | `recursive_residual_scaling=normalized_power`; `recursive_residual_scale_budget=1.0`; `recursive_residual_scale_exponent=1.0` |
-| `stability_learnable_rezero_c225_p075` | 8 | 2.25 | 0.75 | `recursive_residual_scaling=learnable_rezero`; `recursive_residual_learnable_init=0.0` |
 
 ### E. Saturating-prior rate sweep at K=8
 
@@ -3895,8 +3877,8 @@ FLOP-matched ranking from token-matched runs.
 ## 16. Recommended primary comparison table
 
 For the primary comparison, use `baseline_dense_reference`, the grouped T-BOLT/literature candidates and the 12
-`budget_*` T-BOLT settings from the full matrix. Keep the depth, stabilization,
-diminishing-utility, component and entropy sweeps as separate ablation tables.
+`budget_*` T-BOLT settings from the full matrix. Keep the depth, saturating-prior rate,
+objective and entropy sweeps as separate ablation tables.
 
 Report for each model:
 
@@ -5855,7 +5837,7 @@ case on a host that permits local networking. The transport helper is never
 used by training or evaluation commands.
 
 
-Latest validation date: 7 December 2026. Earlier checks describe the implementations
+Latest validation date: 23 December 2026. Earlier checks describe the implementations
 tested at that time; historical migration/legacy-loading tests do not imply that
 those conversion paths remain supported. The current checkpoint contract is in
 section 9. Training-plan and dataset-cache regression tests are included in
@@ -5866,6 +5848,7 @@ and PyArrow 26.0.0.
 
 | Check | Result and scope |
 | --- | --- |
+| Recursive-state stabilization ablation removal | Removed the eight group-D runs from the default matrix, leaving 93 configurations: 20 comparisons and 73 T-BOLT ablations/sweeps. All retained manifest records and their order are unchanged. Full-suite dry runs preserve the 93 retained train/evaluate command pairs; separate T-BOLT, baseline and teacher selections yield 73, 20 and 35 pairs, and the removed stability filter selects no runs. Generated README tables, documented counts, shell syntax and bundle checksums pass. No model training or PDF compilation was performed. |
 | Checkpoint data continuation after bulk caching | Eleven offline regression tests check next-sample continuation through actual checkpoint serialization, long-row buffers, skipped/partitioned rows, source mixtures, shard/epoch boundaries, per-rank state collection/restoration, prepared blocks, independent teacher-tuning state, prior per-file caches and standard split manifests. The CPU AdamC/ScheduleFree+ training continuation reproduces tokens, dropout losses, model/optimizer state and scheduled accumulation exactly; explicit optimizer switching preserves the data cursor. Resume logs expose row/block cursors without advancing them. |
 | Snapshot download progress | Offline checks verify start/completion/failure messages without a periodic monitor, serial and parallel worker forwarding, cache-hit reporting, missing-selected-file detection, and one-time lazy-source notices. Native file/byte progress is not overridden. Existing download, Xet retry and checkpoint-resume checks pass. Live NVIDIA/Xet terminal rendering and throughput were not benchmarked. |
 | Native snapshot dataset downloads | Offline tests exercise the installed Hugging Face snapshot downloader, worker concurrency/limits, exact escaped filename filters, manifest order/duplicates, repository/revision grouping, serial mode, cache reuse, offline misses, revision-pinned Xet-to-HTTP retry with completed files retained, bounded failures, and unchanged lazy streaming/packed-data resume. Hub metadata and HTTP responses are simulated. Cache-command, training-plan and launcher argument checks also pass. |

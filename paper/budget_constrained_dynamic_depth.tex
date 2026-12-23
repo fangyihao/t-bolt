@@ -3572,9 +3572,9 @@ weights stated here, rather than any measured loss magnitude, determine it.
 
 \subsection{Ablation protocol}
 
-One unified comparison matrix contains 101 configurations per seed: 20 grouped
-comparison runs and 81 T-BOLT ablations and sweeps. Sections B--G contain 46
-ablations; section H contains 35 teacher configurations at $K=8$.
+One unified comparison matrix contains 93 configurations per seed: 20 grouped
+comparison runs and 73 T-BOLT ablations and sweeps. Sections B--C and E--G
+contain 38 ablations; section H contains 35 teacher configurations at $K=8$.
 Its 29 primary rows use $\rho_C=1.50$ and $\rho_P=0.75$.
 Six additional-budget cases compare frozen, no-TGR and slow-bilevel saturating
 KAN teachers at $(\rho_C,\rho_P)=(1.00,0.75)$ and $(2.25,0.75)$.
@@ -4352,7 +4352,7 @@ $10^{-4}$. The fixed affine envelope is $[-280,196]$ and the TGR weight is
 $9.843426883308716$. These settings do not change the configured resource
 budgets. The experiment launcher still selects the full suite by default.
 General T-BOLT comparisons and all budget, recursion-depth,
-recursive-stability, prior-rate, objective and entropy studies use this teacher.
+prior-rate, objective and entropy studies use this teacher.
 At $K=1$, it fits and learns skip and once costs; the repeat-shape penalty is
 zero and the anchor remains active. No-TGR controls set the objective weight
 to zero and freeze the same fitted KAN for diagnostic reporting, with no teacher
