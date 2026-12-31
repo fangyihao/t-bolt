@@ -255,10 +255,13 @@ or explicitly reset the optimizer when changing schedules on an interrupted run.
 Each component's `options` uses its selected schedule's schema. If its kind
 matches the global schedule, its options extend the corresponding global options;
 otherwise it starts from the new kind's defaults. ScheduleFree+ components extend
-`SCHEDULEFREE_OPTIONS`. Explicit component options take precedence. Linear/WSD
-Without a `TRAINING_PLAN`, model horizons default to `ceil(MAX_STEPS / GRAD_ACCUM)` (baseline-specific where
-applicable). All durations count optimizer updates, not microbatches. The examples
-are illustrative; choose warmup and decay lengths that fit the run.
+`SCHEDULEFREE_OPTIONS`. Explicit component options take precedence. Without a
+`TRAINING_PLAN`, Linear/WSD horizons follow the configured microstep limit and
+accumulation schedule (`ceil(MAX_STEPS / GRAD_ACCUM)` for fixed accumulation).
+Plans with unresolved epoch stages require explicit `options.total_steps` for
+each Linear/WSD component; ScheduleFree+ and constant schedules do not need a
+known horizon. All durations count optimizer updates, not microbatches. The
+examples are illustrative; choose warmup and decay lengths that fit the run.
 
 When component overrides are active, unspecified Adam betas and weight decay
 resolve **per component**: ScheduleFree+ uses `(0.9, 0.95)` and decay 0, while
@@ -2001,7 +2004,7 @@ the original raw-plus-synthetic code mixture.
 | Setting | With a training plan |
 |---|---|
 | Training data | Each stage's `datasets` replaces `DATASETS` |
-| Training duration | Each stage uses exactly one of `epochs` or `max_tokens`; their resolved microstep horizons replace both step limits |
+| Training duration | Each stage uses exactly one of `epochs` or `max_tokens`; epoch ends are detected online, while token-budget horizons are known in advance. Both override step limits |
 | Optimizer, LR, schedules | Inherit the CLI/environment; default AdamC + ScheduleFree+ continues across stages |
 | Component schedules | Inherit `LR_SCHEDULE_GROUPS`, including independently scheduled backbone/router/gates |
 | Accumulation schedule | Continues on the global optimizer-update clock; a short window is flushed at a stage boundary |
@@ -2010,8 +2013,9 @@ the original raw-plus-synthetic code mixture.
 | Validation sources/caps | `VALIDATION_DATASETS`, `TRAIN_VALIDATION_MAX_TOKENS`, and `VALIDATION_MAX_TOKENS` remain independent of the plan |
 
 The launcher's logged `--max-steps 1` is a placeholder when `TRAINING_PLAN` is
-set. The resolved stage horizons replace it; it does not limit the run to one
-training step. All stages undergo source checks before Stage 1 preparation.
+set. The plan replaces it; it does not limit the run to one training step. All
+stages undergo small source-schema checks before training. There is **no upfront
+token-counting pass or full-corpus tokenization**.
 
 For the pilot (four passes over a selected 160M-token HQ corpus, followed by
 360M input tokens from the annealing mixture):
@@ -2028,8 +2032,8 @@ bash run_all_experiments.sh
 Run the same curriculum for the baseline comparisons by changing only
 `EXPERIMENT_SUITE=baselines` and removing `EXPERIMENT_FILTER`. Set `DRY_RUN=1`
 to inspect commands without loading models or datasets. The dry run checks the
-plan schema and forwards the plan path; exact epoch lengths are determined when
-the selected corpus is tokenized. Authenticate with your existing Hugging Face
+plan schema and forwards the plan path; epoch lengths are discovered as the
+training stream reaches each epoch's end. Authenticate with your existing Hugging Face
 credentials or `HF_TOKEN`; credentials are never written into the plan.
 
 Direct CLI usage is equivalent:
@@ -2047,8 +2051,8 @@ selected corpus, set `DATASET_PREFETCH_SHARDS=4 DATASET_DOWNLOAD_WORKERS=4`
 and leave `CACHE_TRAIN_DATASETS=0`. The direct training flags are
 `--dataset-prefetch-shards 4 --dataset-download-workers 4`. See
 [bounded shard prefetching](#bounded-shard-prefetching-during-training) for
-queue limits, cache storage, and resume behavior. This speeds data access; it
-does not change the epoch-stage token preparation described below.
+queue limits, cache storage, and resume behavior. Both epoch and token-budget
+stages tokenize documents on demand; no token-cache preparation is required.
 
 `training_plans/nemotron_two_stage_full.json` removes the Stage-1 subset cap,
 uses four epochs of the selected complete HQ corpus, and requests
@@ -2099,7 +2103,7 @@ contains 262B tokens. The full-scale template changes the training horizon,
 not this source selection. Other source settings and optimization inheritance
 are unchanged.
 
-Every selected shard must expose actual `content` text. Before preparing the
+Every selected shard must expose actual `content` text. Before training the
 first stage, startup checks the first row of each source and each pooled shard
 pattern for the required text column, including all five synthetic-code
 categories separately. A failure reports the stage, source, selected pattern
@@ -2168,31 +2172,66 @@ train/tuning document partition, including EOS separators. It takes a determinis
 prefix after the document sampling filter and may truncate its final document;
 it is not a global random token sample or a deduplication pass. If the corpus
 is smaller, its actual token count is used. Omitting the cap for an epoch stage
-means preparing the entire selected corpus.
+means reading the entire selected corpus once per epoch, incrementally during training.
 
-Epoch stages currently require one source, which may pool multiple configurations
-with `data_files`. The loader tokenizes this source once into seekable uint32
-files under `DATASET_CACHE_DIR/tbolt_plan_tokens` (or the Hugging Face datasets
-cache), splits documents before packing, and reuses the same selected training
-blocks each epoch. A deterministic affine block permutation changes order by
-epoch; ranks receive disjoint blocks. It is a bijection, not a uniform random
-shuffle. Incomplete sequences and incomplete global microbatches are omitted
-from every epoch. For next-token supervision one extra lookahead token is
-required. A 160M-token selection takes about 640MB for token IDs, in addition to
-cached original shards; a full 570B-token selection would take about 2.28TB.
-An interrupted preparation does not publish its manifest and restarts that
-source's preparation. Once prepared, training resume seeks directly to its
-saved block rather than retokenizing previous epochs.
+Epoch stages require one source, which may pool multiple configurations with
+`data_files`. **New runs tokenize on the fly and create no `train.bin`, `tune.bin`,
+or `tbolt_plan_tokens` cache.** Small shard manifests are retained. The same
+ordered, sampled corpus is revisited for each epoch; tokenization is repeated
+on each pass. The pilot still selects a deterministic 160M-token prefix before
+the holdout and repeats it four times. The full plan streams four complete
+passes without first counting or storing all tokens.
+
+Documents are packed in manifest order, preserving the next-token lookahead
+across sequence boundaries. This replaces the former global permutation of
+pretokenized blocks; new streaming runs do not reproduce that old shuffled
+training trajectory. An epoch drops its incomplete final sequence/global
+microbatch. Packing restarts at the beginning of the selected corpus for the
+next epoch. An epoch with no complete global microbatch fails clearly rather
+than silently advancing to another stage.
+
+For exact distributed epoch boundaries, every rank reads/tokenizes the same
+ordered stream and keeps its assigned slice of each complete global microbatch.
+This guarantees equal batch counts and disjoint packed blocks across ranks,
+including when Parquet shards have unequal row/token counts. It duplicates CPU
+tokenization and reading across ranks; shared Hub caches avoid transferring
+already cached shards again. This is a correctness-first streaming path, not
+an accelerator-parallel tokenizer. Uncapped token-budget mixture stages retain
+their existing source/rank sharding. Capped mixture/tuning sources apply the cap
+globally before the document partition, then assign packed sequences to ranks.
+
+The epoch reader holds at most one upcoming local microbatch plus the current
+document's packing buffer to recognize the final batch before backward. This
+lookahead is checkpointed with the raw-row cursor; it is never silently dropped
+on resume. No full corpus is held in RAM. Raw Parquet shards still accumulate in
+the Hub cache: bounded download prefetch does not implement cache eviction.
 
 Let `Q = WORLD_SIZE * BATCH_SIZE * SEQUENCE_LENGTH`. A `max_tokens=T` stage runs
-`ceil(T/Q)` microsteps and therefore consumes `Q*ceil(T/Q)` input tokens: the
-maximum overshoot is less than one global microbatch. This counts input-token
-exposure, not distinct tokens or supervised targets after conditioning masks.
-Weighted stages should use `max_tokens`; they do not imply one pass through
-every source. The plan computes the total number of optimizer updates using
-the accumulation schedule and the separate partial window at each stage end.
-Linear/WSD defaults use that total horizon. Explicit `total_steps` settings and
-all separate teacher schedule clocks keep their configured meaning.
+`ceil(T/Q)` microsteps and consumes `Q*ceil(T/Q)` input tokens; the overshoot is
+less than one global microbatch. Epoch-stage microstep totals and later absolute
+stage offsets are initially `null`/unknown and are filled when the stage ends.
+`stage/epoch` is one-based in training logs; the saved source cursor records
+completed epochs. Epoch completion logs include the observed microbatch count.
+
+ScheduleFree+ and constant schedules work without a known final horizon.
+**Linear/WSD schedules in plans containing an unresolved epoch stage require an
+explicit `total_steps` measured in optimizer updates**, including any component
+using those schedules. For example:
+
+```bash
+LR_SCHEDULE=linear LR_SCHEDULE_OPTIONS='{"total_steps":10000}' \
+TRAINING_PLAN=training_plans/nemotron_two_stage.json bash run_all_experiments.sh
+```
+
+This is a user-selected schedule horizon, not a claim that the plan has 10,000
+updates, and it does not terminate the stage. A shorter explicit horizon reaches
+the configured minimum LR and stays there; a longer one may not finish decaying
+before training ends. Plans containing only token-budget stages can still infer
+their update horizons. An unknown total is never replaced with a guessed corpus
+size, and the loader never performs a counting pass to infer it. At a streaming
+stage end, a partial accumulation window is flushed with its actual length;
+already accumulated gradients and the ScheduleFree+ objective are rescaled
+before the last backward/update.
 
 #### Stage transitions, continuation, and optional optimization overrides
 
@@ -2207,8 +2246,9 @@ rule is used across all stages, so repeated identical documents stay on the
 same side. Held-out evaluation data still require independent disjointness.
 
 Checkpoints contain the normalized plan hash, pinned/resolved source specs,
-prepared-file identities, stage index and local position, data and mixing RNG
-cursors, optimizer/scheduler state, and global clocks. Resume requires the same
+source identities, stage index and local position, completed epochs, raw-row and
+packing cursors, the pending epoch-lookahead batch, data/mixing RNG state,
+optimizer/scheduler state, and global clocks. Resume requires the same
 plan and data/batch/partition settings. A boundary checkpoint represents the
 stage just completed; advancing to the next stage happens exactly once after
 resume. `AUTO_RESUME=1` uses the latest numbered checkpoint. `SKIP_EXISTING=1`
@@ -2229,13 +2269,15 @@ optimizer/schedule at the start of a stage, add, for example:
   "optimizer": "adamw",
   "learning_rate": 0.00001,
   "lr_schedule": "wsd",
-  "lr_schedule_options": {"warmup_steps": 0, "min_lr_ratio": 0.1}
+  "lr_schedule_options": {"total_steps": 10000, "warmup_steps": 0, "min_lr_ratio": 0.1}
 }
 ```
 
 This exports the current ScheduleFree+ averaged parameters (ordinary components
 keep their current weights), then constructs fresh optimizer/scheduler state.
-Absent an explicit `total_steps`, a fresh schedule spans the remaining plan.
+Here `total_steps` is an illustrative user-selected optimizer-update horizon.
+A fresh Linear/WSD schedule may infer the remaining plan only when that horizon
+is known; use an explicit value when any relevant epoch length is unresolved.
 Previously configured optimizer hyperparameters are inherited unless overridden;
 specify `adam_betas`/`weight_decay` when you want different values. Changing the
 global schedule clears its incompatible global options; component overrides
@@ -2249,22 +2291,28 @@ overrides require `reset_optimizer=true`; implicit state-changing overrides
 are rejected. The two supplied plans omit this object entirely.
 
 Logs retain the usual loss/resource metrics and add `stage/index`, `stage/name`,
-`stage/microstep`, `stage/input_tokens`, and `stage/complete`. Stage definitions
-show requested and realized token allowances; `stage_start=...` records whether
+`stage/microstep`, `stage/input_tokens`, `stage/epoch`, `stage/epoch_microbatch`,
+and `stage/complete`. Stage definitions show requested allowances and unknown
+epoch horizons initially; checkpoints store the observed boundaries; `stage_start=...` records whether
 an optimizer reset occurred. Training plans support native ZeRO stages 0/1;
 ScheduleFree+ supports both of these stages. BUDDY calibration uses the first
 stage's selected training corpus, and its cached prior filename includes the
-plan hash. `CACHE_ONLY=1` covers all plan sources; explicit epoch token preparation
-occurs at training startup. Tests use small local corpora; the complete Nemotron
-curriculum has not been trained as part of this implementation. The shipped
-unit tests run offline with `python -m unittest discover -s tests -v`. CPU
-integration checks additionally covered exact model/optimizer/data/RNG continuation
-before and after stage boundaries, growing accumulation, component schedules,
-explicit resets in two- and three-stage plans, automatic bilevel tuning, measured
-gains, Dense/MoR training, BUDDY calibration, evaluation provenance, and launcher
-selection/skip/resume for all 109 configurations present during those tests. Multi-process validation was
-blocked by the test host's Gloo socket permissions; GPU execution and full
-Nemotron training remain unverified here.
+plan hash. `CACHE_ONLY=1` covers all plan sources but creates no T-BOLT token cache.
+Existing checkpoints with prepared token sources keep their original reader and
+require their original token files; new streaming checkpoints require no token
+files. Use a new output directory for a new streaming experiment rather than
+trying to reinterpret an old prepared-block cursor as a raw-row cursor.
+
+The offline tests run with `python -m unittest discover -s tests -v`. Streaming
+tests verify zero tokenizer calls during plan resolution, no token-cache files,
+exact continuation at every batch boundary, capped train/tuning partitions,
+and equal epoch boundaries/disjoint blocks for simulated ranks. CPU training
+tests compare complete model, optimizer, data and RNG states after mid-epoch
+and stage-boundary resume, including growing accumulation, ScheduleFree+,
+explicit Linear horizons and stage optimizer resets. Mocked Hub/Parquet tests
+cover bounded prefetch, changed prefetch settings on resume and Xet-to-HTTP retry.
+These use small corpora; production GPU/NPU training and the full Nemotron
+curriculum have not been run as part of this change.
 
 ## 4. Primary model: adaptive K=8
 
@@ -4052,8 +4100,8 @@ bash run_all_experiments.sh
   it to training, final evaluation, cache-only commands and BUDDY prior preparation;
   training also passes it to periodic validation and teacher-tuning loaders.
 - `DATASET_PREFETCH_SHARDS` / `--dataset-prefetch-shards` enables bounded
-  lookahead for lazy training and teacher-tuning streams, including training-plan
-  corpus preparation and BUDDY prior calibration. Default **0** disables it. This is a training option;
+  lookahead for lazy training and teacher-tuning streams, including streaming
+  epoch stages and BUDDY prior calibration. Default **0** disables it. This is a training option;
   evaluation and cache-only commands retain their existing behavior.
 - `DATASET_CACHE_DIR` selects a shared Hugging Face Datasets cache directory.
   Omit it to use `HF_DATASETS_CACHE` or the usual Hugging Face default. Hub-managed
@@ -4259,10 +4307,10 @@ python depth_cli.py train \
   Hub cache. The window bounds lookahead, **not cumulative cache disk usage**;
   previously consumed shards are not deleted.
 - Schema probes remain sequential and fetch only their required shard.
-  Prefetch applies during epoch-stage corpus preparation and to later streaming
-  stages. Epoch stages still finish preparing their selected token corpus before
-  training: the pilot stops at its 160M-token cap, but the full plan necessarily
-  prepares its entire Stage-1 corpus. Prefetch does not alter that protocol.
+  Prefetch applies during both epoch and token-budget training. Tokenization
+  occurs on demand: the pilot stops each pass at its selected-token cap, while
+  the full plan detects the end of each pass by exhausting the source. Neither
+  performs an upfront token-counting pass or builds a token cache.
 - Local Parquet, prepared Arrow datasets, and prepared token files require no
   remote prefetch. `CACHE_TRAIN_DATASETS=1` takes precedence and still requests
   full bulk caching using `snapshot_download`; leave it **0** for bounded access.
@@ -4277,12 +4325,15 @@ For example, startup reports once per source/settings:
 Existing per-file Hugging Face/Xet progress bars remain available, including
 byte rates when the backend reports them. No periodic download heartbeat is
 added. Raw shards use `HF_HUB_CACHE` or the Hub cache under `HF_HOME`;
-`DATASET_CACHE_DIR` controls dataset preparation, manifests, and token files.
+`DATASET_CACHE_DIR` controls dataset preparation and manifests. Only older
+prepared-plan checkpoints still depend on token files there.
 
 Checkpoint positions count **consumed rows/tokens**, never downloaded shards.
 Prefetch futures are neither serialized nor treated as consumed data. Resume
 rebuilds the bounded queue, reuses cached files, replays the saved raw-row cursor,
-and drains saved packing buffers; prepared corpora retain direct block seeks.
+and drains saved packing buffers. Streaming epoch checkpoints also restore
+their pending local lookahead batch and epoch position. Older prepared-plan
+checkpoints retain direct block seeks.
 Both the lookahead and download-worker count can change on resume without
 changing data identity. Keep the original plan, cache mode, datasets, source
 order, partition, tokenizer, and rank/batch settings as required by exact resume.
@@ -4352,7 +4403,7 @@ data_resume stream=train rank=0 source=0 repo=example/corpus epoch=0 raw_rows_co
   document spans several samples. Under next-token supervision, it also retains
   the look-ahead token needed to continue the next chunk correctly. Thus the
   next training sample can start inside the last consumed row.
-- Prepared training-plan token files report `blocks_consumed` instead of
+- Older prepared training-plan token files report `blocks_consumed` instead of
   `raw_rows_consumed`; resume seeks to the next deterministic block, including
   epoch-dependent shuffling. The summary also identifies the saved plan stage.
 - Bilevel runs additionally print `stream=teacher_tune` with the tuning stream's
@@ -4362,8 +4413,9 @@ data_resume stream=train rank=0 source=0 repo=example/corpus epoch=0 raw_rows_co
 The log inspection does not open or advance a dataset iterator. Source identity
 is checked when that source is opened. For raw Parquet streams, locating the
 saved position currently replays preceding rows in the epoch; this can take time
-on a large source, but does not retrain those rows. Prepared token corpora use
-block seeks instead.
+on a large source, but does not retokenize or retrain those rows. Streaming epoch
+readers then consume their checkpointed lookahead batch. Older prepared token
+corpora use block seeks instead.
 
 `DATASET_DOWNLOAD_WORKERS` and `DATASET_PREFETCH_SHARDS` can change on resume
 (including enabling/disabling prefetch).
@@ -4371,7 +4423,7 @@ Existing files downloaded individually remain reusable by the native snapshot
 path. Keep the original datasets and manifest order, tokenizer, source weights,
 sequence length, sampling/partition settings, cache mode, per-rank batch size,
 world size, accumulation policy and training plan. Keep the saved source files
-and prepared token files in place. Incompatible signatures or changed local
+and any token files required by older prepared-plan checkpoints in place. Incompatible signatures or changed local
 source identities raise an error rather than silently resetting the cursor.
 
 Offline regression tests compare resumed tokens against an independent numbered-row

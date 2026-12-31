@@ -129,7 +129,7 @@ def load_training_plan(path):
 
 
 def plan_steps(plan, tokens_per_microstep):
-    """Return known token-budget horizons; epoch stages require token preparation."""
+    """Return token-budget horizons; streaming epoch lengths are discovered online."""
     positive_int(tokens_per_microstep, 'tokens_per_microstep')
     return [(s['max_tokens'] + tokens_per_microstep - 1) // tokens_per_microstep
             if 'max_tokens' in s else None for s in plan['stages']]

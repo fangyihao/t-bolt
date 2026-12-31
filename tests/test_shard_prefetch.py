@@ -184,7 +184,7 @@ class ShardPrefetchTests(unittest.TestCase):
         self.assertNotIn('fixture-token', log.getvalue())
         self.assert_no_workers()
 
-    def test_schema_probes_do_not_prefetch_and_preparation_stops_at_cap(self):
+    def test_schema_probes_do_not_prefetch_or_prepare_tokens(self):
         names = [f'{i}.parquet' for i in range(len(self.files))]
         source = dict(repo='fixture/plan', revision='a' * 40, data_files=['*.parquet'],
                       max_unique_tokens=6)
@@ -208,9 +208,10 @@ class ShardPrefetchTests(unittest.TestCase):
                 patch.object(cli, '_cached_hub_file', side_effect=download), \
                 patch.object(cli, 'load_managed_stream', side_effect=tracked):
             stages = cli.resolve_plan_runtime(plan, args, resume_fixtures.NumberTokenizer(), None, 1)
-        self.assertEqual(settings, [0, 0, 2])
-        self.assertEqual(stages[0]['selected_tokens'], [6])
-        self.assertLessEqual(len(calls), 5)  # Two probes plus one current+two-future window.
+        self.assertEqual(settings, [0, 0])
+        self.assertIsNone(stages[0]['microsteps'])
+        self.assertEqual(len(calls), 2)  # Only the two schema probes.
+        self.assertFalse(list(self.root.rglob('*.bin')))
         self.assertIsNone(stages[1]['train_sources'][0]['token_file'])
         self.assert_no_workers()
 
@@ -221,6 +222,41 @@ class ShardPrefetchTests(unittest.TestCase):
         for bad in ('-1', '1.5', 'abc', True, None):
             with self.subTest(bad=bad), self.assertRaises(cli.argparse.ArgumentTypeError):
                 cli.nonnegative_prefetch_shards(bad)
+
+    def test_streaming_epoch_prefetch_and_resume_preserve_lookahead(self):
+        for i, file in enumerate(self.files):
+            pq.write_table(pa.table({'text': [' '.join(str(i * 20 + j) for j in range(20))]}), file)
+        spec = cli.DatasetSourceSpec(repo='fixture/epoch', revision='a' * 40, data_files=['*.parquet'])
+        calls = []
+        def download(file, token):
+            calls.append(file)
+            return self.files[int(Path(file).stem)]
+        def make(prefetch, workers):
+            return cli.StreamingEpochDataset([spec], resume_fixtures.NumberTokenizer(),
+                sequence_length=4, epochs=2, batch_size=1, prefetch_shards=prefetch,
+                download_workers=workers, cache_dir=str(self.root / 'cache'))
+        with patch('huggingface_hub.HfApi.list_repo_files', return_value=[Path(p).name for p in self.files]), \
+                patch.object(cli, '_cached_hub_file', side_effect=download):
+            original = make(2, 3)
+            iterator = iter(original)
+            next(iterator)
+            state = original.state_dict()
+            self.assertEqual(len(state['epoch_stream']['pending_batch']), 1)
+            original.close()
+            self.assertLessEqual(len(calls), 3)  # Current shard plus bounded lookahead only.
+            resumed = make(0, 1)
+            resumed.load_state_dict(state)
+            actual = list(resumed)
+            expected = list(make(2, 2))[1:]
+            self.assertEqual(len(actual), len(expected))
+            for a, b in zip(actual, expected):
+                for key in a:
+                    if isinstance(a[key], cli.torch.Tensor):
+                        self.assertTrue(cli.torch.equal(a[key], b[key]))
+                    else:
+                        self.assertEqual(a[key], b[key])
+            self.assertEqual(sum(b['_plan_epoch_end'] for b in actual), 2)
+        self.assert_no_workers()
 
     def test_bulk_mode_takes_precedence_over_prefetch(self):
         spec = cli.DatasetSourceSpec(repo='fixture/bulk', revision='a' * 40, data_files=['*.parquet'])

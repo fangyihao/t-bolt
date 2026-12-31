@@ -730,92 +730,6 @@ def plan_document_selected(spec, text):
     return int.from_bytes(hashlib.sha256(payload).digest()[:8], 'big') < int(spec.sample_fraction * (1 << 64))
 
 
-def prepare_plan_corpus(spec, args, tokenizer, partition):
-    """Cache a bounded/full selected corpus once; split documents before packing.
-
-    Rank processes serialize preparation with a filesystem lock. No large token
-    arrays or collective messages are held in memory. Cached bytes are portable
-    little-endian uint32; an incomplete preparation never publishes a manifest.
-    """
-    import fcntl
-    import numpy as np
-    from datasets import config as data_config
-    files = []
-    if spec.parquet_dir:
-        files = [(p, Path(p).stat().st_size, Path(p).stat().st_mtime_ns)
-                 for p in local_parquet_files(spec.parquet_dir)]
-    backend = getattr(tokenizer, 'backend_tokenizer', None)
-    tok = backend.to_str() if backend else json.dumps(tokenizer.get_vocab(), sort_keys=True)
-    identity = dict(source=asdict(spec), local_files=files,
-                    tokenizer=hashlib.sha256(tok.encode()).hexdigest(), eos=tokenizer.eos_token_id,
-                    partition=partition.signature() if partition else None, format='uint32-le-v1')
-    identity = json.loads(json.dumps(identity))  # Match the persisted JSON representation.
-    digest = plan_fingerprint(identity)
-    folder = Path(args.dataset_cache_dir or data_config.HF_DATASETS_CACHE) / 'tbolt_plan_tokens' / digest
-    folder.mkdir(parents=True, exist_ok=True)
-    manifest = folder / 'manifest.json'
-    with (folder / 'prepare.lock').open('a') as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
-        if manifest.is_file():
-            result = json.loads(manifest.read_text())
-            if result['identity'] != identity:
-                raise ValueError('Prepared corpus identity mismatch')
-            for name in ('train', 'tune'):
-                if (folder / (name + '.bin')).stat().st_size != result[name + '_tokens'] * 4:
-                    raise ValueError('Prepared corpus size mismatch; remove the damaged cache directory')
-            return folder, result
-        print(f"[plan] Preparing token corpus {spec.repo}/{spec.config}; "
-              f"max_unique_tokens={spec.max_unique_tokens or 'full corpus'} cache={folder}", flush=True)
-        counts = {'train': 0, 'tune': 0}
-        total, documents, last_report = 0, 0, time.monotonic()
-        stream = load_managed_stream(spec, args.hf_token, args.cache_train_datasets, args.dataset_cache_dir,
-                                     download_workers=args.dataset_download_workers,
-                                     prefetch_shards=getattr(args, 'dataset_prefetch_shards', 0))
-        rows = iter(stream)
-        try:
-            with (folder / 'train.tmp').open('wb') as training, (folder / 'tune.tmp').open('wb') as tuning:
-                for row in rows:
-                    if (spec.data_files or spec.revision) and spec.text_field not in row:
-                        raise ValueError(f"Missing content field {spec.text_field!r} in {spec.repo}; "
-                                         "metadata-only sources require materialized text")
-                    text = row.get(spec.text_field)
-                    if not isinstance(text, str) or not text.strip() or not plan_document_selected(spec, text):
-                        continue
-                    ids = list(tokenizer(text, add_special_tokens=False)['input_ids'])
-                    if tokenizer.eos_token_id is not None:
-                        ids.append(tokenizer.eos_token_id)
-                    if spec.max_unique_tokens is not None:
-                        ids = ids[:max(0, spec.max_unique_tokens - total)]
-                    side = 'train' if partition is None or partition.accepts(text) else 'tune'
-                    if ids:
-                        if min(ids) < 0 or max(ids) >= 2**32:
-                            raise ValueError('Prepared token IDs must fit uint32')
-                        (training if side == 'train' else tuning).write(np.asarray(ids, dtype='<u4').tobytes())
-                        counts[side] += len(ids)
-                    total += len(ids)
-                    documents += 1
-                    if time.monotonic() - last_report >= 30:
-                        print(f"[plan] Preparing: documents={documents} tokens={total}", flush=True)
-                        last_report = time.monotonic()
-                    if spec.max_unique_tokens is not None and total >= spec.max_unique_tokens:
-                        break
-            if total == 0:
-                raise ValueError(f'Plan source has no usable text: {spec.repo}/{spec.config} field={spec.text_field}')
-            result = dict(identity=identity, train_tokens=counts['train'], tune_tokens=counts['tune'],
-                          selected_tokens=total, documents=documents)
-            for name in ('train', 'tune'):
-                os.replace(folder / (name + '.tmp'), folder / (name + '.bin'))
-            temporary = folder / 'manifest.tmp'
-            temporary.write_text(json.dumps(result, sort_keys=True))
-            os.replace(temporary, manifest)
-            print(f"[plan] Prepared {total} selected tokens ({counts['train']} training, "
-                  f"{counts['tune']} tuning)", flush=True)
-            return folder, result
-        finally:
-            if hasattr(rows, 'close'):
-                rows.close()
-
-
 def resolve_plan_runtime(plan, args, tokenizer, partition, world_size):
     result, end = [], 0
     tokens_per_step = world_size * args.batch_size * args.sequence_length
@@ -830,14 +744,14 @@ def resolve_plan_runtime(plan, args, tokenizer, partition, world_size):
                     sha = HfApi(token=args.hf_token).dataset_info(spec.repo, revision=spec.revision).sha
                     spec = dataclasses.replace(spec, revision=sha)
             sources.append(asdict(spec))
-            # Check each pooled category before preparing a potentially enormous
-            # first stage. This samples schema, not the complete corpus.
+            # Check each pooled category before starting the first stage.
+            # This samples schema, not the complete corpus.
             checks = ([dataclasses.replace(spec, data_files=[pattern]) for pattern in spec.data_files]
                       if spec.data_files else [spec])
             for check in checks:
                 print(f"[plan] Schema check: stage={stage['name']} source={check.repo} "
                       f"selection={check.data_files or check.config or check.parquet_dir or check.split}; "
-                      "reading one row before corpus preparation (lazy, not bulk download).",
+                      "reading one schema-check row before training (no token counting).",
                       flush=True)
                 rows = iter(load_managed_stream(check, args.hf_token, False, args.dataset_cache_dir))
                 try:
@@ -860,63 +774,35 @@ def resolve_plan_runtime(plan, args, tokenizer, partition, world_size):
                         rows.close()
         pinned.append({**stage, 'datasets': sources})
     for stage in pinned:
-        train_sources, tune_sources = [], []
-        selected_tokens = []
-        for entry in stage['datasets']:
-            spec = DatasetSourceSpec(**entry)
-            if 'epochs' in stage or spec.max_unique_tokens is not None:
-                folder, info = prepare_plan_corpus(spec, args, tokenizer, partition)
-                selected_tokens.append(info['selected_tokens'])
-                common = dict(sample_fraction=1.0, max_unique_tokens=None,
-                              parquet_dir=None, shuffle_blocks=True)
-                train = dataclasses.replace(spec, **common, token_file=str(folder / 'train.bin'),
-                                            token_count=info['train_tokens'])
-                tune = dataclasses.replace(spec, **common, token_file=str(folder / 'tune.bin'),
-                                           token_count=info['tune_tokens'])
-            else:
-                selected_tokens.append(None)
-                train = tune = spec
-            if train.token_file and train.token_count < world_size * args.sequence_length + int(args.target_protocol == 'next-token'):
-                raise ValueError(f"Stage {stage['name']}: prepared training corpus has no complete sequence")
-            if (partition and getattr(args, 'teacher_update', None) == 'bilevel' and tune.token_file
-                    and tune.token_count < world_size * args.teacher_meta_sequence_length + int(args.target_protocol == 'next-token')):
-                raise ValueError(f"Stage {stage['name']}: selected corpus is too small for the automatic tuning holdout")
-            train_sources.append(train)
-            tune_sources.append(tune)
-        if 'epochs' in stage:
-            source = train_sources[0]
-            lookahead = int(args.target_protocol == 'next-token')
-            blocks = (source.token_count - lookahead) // args.sequence_length
-            per_epoch_steps = blocks // (world_size * args.batch_size)
-            if per_epoch_steps < 1:
-                raise ValueError(f"Stage {stage['name']} has less than one complete global microbatch")
-            # Drop the same incomplete global batch each epoch; all ranks agree.
-            train_sources[0] = dataclasses.replace(source,
-                block_limit=per_epoch_steps * world_size * args.batch_size)
-            steps = per_epoch_steps * stage['epochs']
-        else:
-            per_epoch_steps = None
-            steps = (stage['max_tokens'] + tokens_per_step - 1) // tokens_per_step
-        result.append(dict(name=stage['name'], start_step=end, end_step=end + steps,
+        # Epoch lengths are discovered while training; never count/tokenize the
+        # corpus here. Later absolute stage offsets remain unknown until then.
+        steps = None if 'epochs' in stage else (stage['max_tokens'] + tokens_per_step - 1) // tokens_per_step
+        start = end
+        end = start + steps if start is not None and steps is not None else None
+        result.append(dict(name=stage['name'], start_step=start, end_step=end,
             microsteps=steps, requested_max_tokens=stage.get('max_tokens'), epochs=stage.get('epochs'),
-            steps_per_epoch=per_epoch_steps, selected_tokens=selected_tokens,
-            planned_input_tokens=steps * tokens_per_step,
-            train_sources=[asdict(x) for x in train_sources], tune_sources=[asdict(x) for x in tune_sources],
+            steps_per_epoch=None, selected_tokens=None, data_mode='streaming',
+            epochs_completed=0, epoch_end_steps=[],
+            planned_input_tokens=steps * tokens_per_step if steps is not None else None,
+            train_sources=[asdict(DatasetSourceSpec(**x)) for x in stage['datasets']],
+            tune_sources=[asdict(DatasetSourceSpec(**x)) for x in stage['datasets']],
             optimization=stage.get('optimization', {})))
-        end += steps
     return result
 
 
 def plan_stage_at(stages, completed_step):
-    # A boundary checkpoint retains the stage just finished. The next iteration
-    # performs the transition once, including any explicit optimizer reset.
-    return next((i for i,s in enumerate(stages) if completed_step <= s['end_step']), len(stages) - 1)
+    # Boundary checkpoints retain the just-completed stage. Unknown ends never
+    # compare as integers; the active epoch stage owns the current position.
+    return next((i for i, s in enumerate(stages)
+                 if s['end_step'] is None or completed_step <= s['end_step']), len(stages) - 1)
 
 
 def plan_remaining_updates(accumulation, stages, completed_step):
     clock = copy.deepcopy(accumulation)
     count = 0
     for stage in stages:
+        if stage['end_step'] is None:
+            return None
         remaining = stage['end_step'] - max(completed_step, stage['start_step'])
         if remaining > 0:
             updates = clock.remaining_updates(remaining)
@@ -925,12 +811,30 @@ def plan_remaining_updates(accumulation, stages, completed_step):
     return count
 
 
+def optional_horizon(updates):
+    return max(1, updates) if updates is not None else None
+
+
+def finish_streaming_stage(stages, index, step, tokens_per_step):
+    stage = stages[index]
+    stage['end_step'] = step
+    stage['microsteps'] = step - stage['start_step']
+    stage['planned_input_tokens'] = stage['microsteps'] * tokens_per_step
+    end = step
+    for later in stages[index + 1:]:
+        later['start_step'] = end
+        end = (end + later['microsteps']
+               if end is not None and later['microsteps'] is not None else None)
+        later['end_step'] = end
+
+
 def plan_checkpoint_metadata(plan, stages, index, step):
     stage = stages[index]
     return dict(sha256=plan['sha256'], definition=plan, resolved_stages=stages,
                 stage_index=index, stage_name=stage['name'],
                 stage_microstep=step - stage['start_step'],
-                stage_complete=step == stage['end_step'], complete=step == stages[-1]['end_step'])
+                stage_complete=stage['end_step'] is not None and step == stage['end_step'],
+                complete=stages[-1]['end_step'] is not None and step == stages[-1]['end_step'])
 
 
 def plan_apply_optimization(args, overrides):
@@ -952,7 +856,7 @@ def validate_plan_optimization_options(args, plan, stages=None):
     clock = GradientAccumulationSchedule.from_args(args)
     for index, stage in enumerate(plan['stages']):
         plan_apply_optimization(probe, stage.get('optimization', {}))
-        horizon = (max(1, plan_remaining_updates(clock, stages, stages[index]['start_step']))
+        horizon = (optional_horizon(plan_remaining_updates(clock, stages, stages[index]['start_step'] or 0))
                    if stages else 10**18)
         policies = resolve_component_schedules(probe.lr_schedule, probe.lr_schedule_options,
                     probe.schedulefree_options, probe.lr_schedule_groups, horizon)
@@ -961,7 +865,7 @@ def validate_plan_optimization_options(args, plan, stages=None):
                 raise ValueError('Any planned ScheduleFree+ component requires native stages 0/1 and FP32/BF16')
         validate_group_options(probe.optimizer_groups)
         validate_adam_options(resolve_adam_defaults(probe.adam_betas, probe.weight_decay, probe.lr_schedule)[0], probe.adam_eps)
-        if stages:
+        if stages and stages[index]['microsteps'] is not None:
             clock.completed_updates += clock.remaining_updates(stages[index]['microsteps'])
 
 
@@ -1088,6 +992,9 @@ class MixedPackedPretrainingDataset(IterableDataset):
         if spec.token_file:
             yield from self._prepared_source(index)
             return
+        if spec.max_unique_tokens is not None:
+            yield from self._capped_source(index)
+            return
         while True:
             ds = load_managed_stream(spec, self.hf_token, self.cache_all, self.cache_dir,
                                      download_workers=self.download_workers,
@@ -1158,6 +1065,88 @@ class MixedPackedPretrainingDataset(IterableDataset):
                 if close is not None:
                     close()
 
+    def _ordered_chunks(self, index):
+        """One finite global corpus pass, with a checkpointable raw-row cursor.
+
+        Count selected tokens before the document holdout, including EOS. Only
+        this consumer tokenizes; prefetch workers never touch the cursor. All
+        ranks read the same order so epoch batches can be assigned without an
+        upfront length scan or an uneven-rank end-of-data collective.
+        """
+        spec, state = self.specs[index], self._source_states[index]
+        ds = load_managed_stream(spec, self.hf_token, self.cache_all, self.cache_dir,
+                                 download_workers=self.download_workers, prefetch_shards=self.prefetch_shards)
+        identity = self._source_identity(ds, spec)
+        if state['identity'] is not None and state['identity'] != identity:
+            raise ValueError(f'Dataset source changed since checkpoint: {spec.repo}')
+        state['identity'] = identity
+        rows = iter(ds)
+        try:
+            for _ in range(state['rows_consumed']):
+                if next(rows, None) is None:
+                    raise ValueError(f'Dataset shortened before saved cursor: {spec.repo}')
+            required = self.sequence_length + int(self.target_protocol == 'next-token')
+            while True:
+                buffer = state['buffer']
+                if len(buffer) >= required:
+                    chunk = buffer[:required]
+                    del buffer[:self.sequence_length]
+                    state['produced'] = True
+                    state['chunks_emitted'] = state.get('chunks_emitted', 0) + 1
+                    yield chunk
+                    continue
+                if state.get('exhausted', False):
+                    return
+                row = next(rows, None)
+                if row is None:
+                    state['exhausted'] = True
+                    continue
+                state['rows_consumed'] += 1
+                if (spec.data_files or spec.revision) and spec.text_field not in row:
+                    raise ValueError(f'Missing content field {spec.text_field!r} in {spec.repo}')
+                text = row.get(spec.text_field)
+                if not isinstance(text, str) or not text.strip() or not plan_document_selected(spec, text):
+                    continue
+                accepted = self.partition is None or self.partition.accepts(text)
+                # Uncapped sources can avoid tokenizing excluded documents.
+                if not accepted and spec.max_unique_tokens is None:
+                    continue
+                ids = list(self.tokenizer(text, add_special_tokens=False)['input_ids'])
+                if self.tokenizer.eos_token_id is not None:
+                    ids.append(self.tokenizer.eos_token_id)
+                selected = state.get('selected_tokens', 0)
+                if spec.max_unique_tokens is not None:
+                    ids = ids[:max(0, spec.max_unique_tokens - selected)]
+                state['selected_tokens'] = selected + len(ids)
+                if accepted:
+                    buffer.extend(ids)
+                if spec.max_unique_tokens is not None and state['selected_tokens'] >= spec.max_unique_tokens:
+                    state['exhausted'] = True
+        finally:
+            if hasattr(rows, 'close'):
+                rows.close()
+
+    def _reset_source_epoch(self, index):
+        state = self._source_states[index]
+        state.update(epoch=state['epoch'] + 1, rows_consumed=0, buffer=[], produced=False,
+                     chunks_emitted=0, selected_tokens=0, exhausted=False)
+
+    def _capped_source(self, index):
+        # Token-budget stages and teacher streams can cycle capped corpora
+        # without ever materializing train.bin/tune.bin.
+        state = self._source_states[index]
+        while True:
+            chunks = self._ordered_chunks(index)
+            try:
+                for chunk in chunks:
+                    if (state['chunks_emitted'] - 1) % self.world_size == self.rank:
+                        yield chunk
+            finally:
+                chunks.close()
+            if state.get('chunks_emitted', 0) < self.world_size:
+                raise ValueError('Capped corpus/holdout has no complete sequence per rank')
+            self._reset_source_epoch(index)
+
     def _prepared_source(self, index):
         # No replay/tokenization on resume: one seek for each complete block.
         import numpy as np
@@ -1225,6 +1214,124 @@ class MixedPackedPretrainingDataset(IterableDataset):
             with ExitStack() as cleanup:
                 for gen in gens:
                     cleanup.callback(gen.close)
+
+
+
+class StreamingEpochDataset(MixedPackedPretrainingDataset):
+    """Finite epoch stage yielding complete per-rank microbatches.
+
+    A single local microbatch of lookahead identifies the final batch before
+    backward. Its token IDs and the raw cursor are saved together, so checkpoint
+    resume never skips those already-read tokens. No token cache/count pass.
+    """
+    def __init__(self, *args, epochs, batch_size, **kwargs):
+        super().__init__(*args, **kwargs)
+        if len(self.specs) != 1 or type(epochs) is not int or epochs < 1 or batch_size < 1:
+            raise ValueError('Streaming epoch stages need one source, positive epochs and batch size')
+        self.epochs, self.epoch_batch_size = epochs, batch_size
+        self._signature['streaming_epochs'] = dict(epochs=epochs, batch_size=batch_size, packing='ordered-global-v1')
+        self._pending_batch = []
+        self._batches_in_epoch = 0
+
+    def state_dict(self):
+        result = super().state_dict()
+        result['epoch_stream'] = copy.deepcopy(dict(pending_batch=self._pending_batch,
+                                                    batches_in_epoch=self._batches_in_epoch))
+        return result
+
+    def load_state_dict(self, state):
+        saved = state.get('epoch_stream', {})
+        pending = saved.get('pending_batch')
+        count = saved.get('batches_in_epoch')
+        required = self.sequence_length + int(self.target_protocol == 'next-token')
+        if (not isinstance(pending, list) or len(pending) not in (0, self.epoch_batch_size)
+                or any(not isinstance(row, list) or len(row) != required for row in pending)
+                or type(count) is not int or count < 0):
+            raise ValueError('Missing/invalid streaming epoch lookahead checkpoint')
+        super().load_state_dict(state)
+        if not 0 <= self._source_states[0]['epoch'] <= self.epochs:
+            raise ValueError('Invalid streaming epoch count')
+        self._pending_batch, self._batches_in_epoch = copy.deepcopy(pending), count
+
+    def _iterate(self):
+        state = self._source_states[0]
+        global_batch = self.epoch_batch_size * self.world_size
+        def group(chunks):
+            local = []
+            for slot in range(global_batch):
+                chunk = next(chunks, None)
+                if chunk is None:
+                    return None  # Drop the same incomplete global batch on all ranks.
+                if slot // self.epoch_batch_size == self.rank:
+                    local.append(chunk)
+            return local
+        try:
+            while state['epoch'] < self.epochs:
+                chunks = self._ordered_chunks(0)
+                self._active_sources = [chunks]
+                try:
+                    current = self._pending_batch or group(chunks)
+                    if current is None:
+                        raise ValueError('Streaming epoch corpus/holdout has no complete global microbatch')
+                    while True:
+                        following = group(chunks)
+                        last = following is None
+                        epoch = state['epoch'] + 1
+                        self._batches_in_epoch += 1
+                        epoch_batches = self._batches_in_epoch
+                        self._pending_batch = following or []
+                        if last:
+                            self._reset_source_epoch(0)
+                            self._batches_in_epoch = 0
+                            chunks.close()
+                        tokens = torch.tensor(current, dtype=torch.long)
+                        self._samples_emitted += self.epoch_batch_size
+                        if self.target_protocol == 'next-token':
+                            batch = dict(input_ids=tokens[:, :-1], attention_mask=torch.ones_like(tokens[:, :-1]),
+                                         next_token_labels=tokens[:, 1:])
+                        else:
+                            batch = dict(input_ids=tokens, attention_mask=torch.ones_like(tokens), labels=tokens.clone())
+                        batch['_plan_epoch'] = epoch
+                        batch['_plan_epoch_end'] = last
+                        batch['_plan_epoch_batches'] = epoch_batches
+                        batch['_plan_stage_end'] = last and epoch == self.epochs
+                        yield batch
+                        if last:
+                            break
+                        current = self._pending_batch
+                finally:
+                    chunks.close()
+                    self._active_sources = []
+        finally:
+            self._active_iterator = None
+            self._active_sources = []
+
+
+def rescale_partial_accumulation(model, objective, requested, actual):
+    if not 1 <= actual <= requested:
+        raise ValueError('Invalid final accumulation window')
+    factor = requested / actual
+    with torch.no_grad():
+        for parameter in model.parameters():
+            if parameter.grad is not None:
+                parameter.grad.mul_(factor)
+        if objective is not None:
+            objective.mul_(factor)
+
+
+def make_plan_training_dataset(specs, tokenizer, args, rank, world_size, protocol, partition, stage=None):
+    options = dict(sequence_length=args.sequence_length, seed=args.seed, hf_token=args.hf_token,
+                   cache_all=args.cache_train_datasets, cache_dir=args.dataset_cache_dir,
+                   rank=rank, world_size=world_size, target_protocol=protocol, partition=partition,
+                   download_workers=args.dataset_download_workers, prefetch_shards=args.dataset_prefetch_shards)
+    if stage and stage.get('data_mode') == 'streaming' and stage.get('epochs'):
+        return StreamingEpochDataset(specs, tokenizer, epochs=stage['epochs'], batch_size=args.batch_size, **options)
+    return MixedPackedPretrainingDataset(specs, tokenizer, **options)
+
+
+def training_data_loader(dataset, batch_size, seed):
+    return DataLoader(dataset, batch_size=None if isinstance(dataset, StreamingEpochDataset) else batch_size,
+                      num_workers=0, generator=torch.Generator().manual_seed(seed))
 
 
 # -----------------------------------------------------------------------------
@@ -2125,6 +2232,10 @@ def validate_lr_schedule_options(kind, options=None, total_steps=1):
         if options:
             raise ValueError("--lr-schedule-options applies to linear/wsd; use --schedulefree-options for ScheduleFree+")
         return {}
+    if total_steps is None and 'total_steps' not in (options or {}):
+        raise ValueError("Streaming epoch plans have an unknown update horizon. Linear/WSD require "
+                         "explicit options.total_steps (optimizer updates), including component schedules; "
+                         "or use constant/ScheduleFree+. No upfront token-counting pass is performed.")
     defaults = dict(total_steps=total_steps,warmup_steps=0,min_lr_ratio=0.)
     if kind == "wsd": defaults["decay_steps"] = None
     unknown = set(options or {})-defaults.keys()
@@ -3087,6 +3198,10 @@ def log_data_resume_state(logger, dataset: MixedPackedPretrainingDataset,
     stage_label = f" stage={stage['stage_name']}" if stage else ""
     logger.log(f"data_resume stream={stream} rank={dataset.rank}{stage_label} "
                f"samples_emitted={dataset._samples_emitted} sources={len(dataset.specs)}", step)
+    if isinstance(dataset, StreamingEpochDataset):
+        logger.log(f"data_resume stream={stream} streaming_epochs={dataset.epochs} "
+                   f"batches_in_epoch={dataset._batches_in_epoch} "
+                   f"pending_lookahead_sequences={len(dataset._pending_batch)}", step)
     for index, (spec, cursor) in enumerate(zip(dataset.specs, dataset._source_states)):
         unit = "blocks_consumed" if spec.token_file else "raw_rows_consumed"
         logger.log(f"data_resume stream={stream} rank={dataset.rank} source={index} "
@@ -3702,7 +3817,7 @@ def _train_worker(args: argparse.Namespace, device: torch.device,
     schedule_requested = copy.deepcopy(args.lr_schedule_options)
     component_requested = copy.deepcopy(args.lr_schedule_groups)
     accumulation = GradientAccumulationSchedule.from_args(args)
-    planned_updates = max(1, plan_remaining_updates(accumulation, stages, 0) if stages
+    planned_updates = optional_horizon(plan_remaining_updates(accumulation, stages, 0) if stages
                           else accumulation.remaining_updates(args.max_steps))
     resolved_schedules = resolve_component_schedules(args.lr_schedule, schedule_requested,
         args.schedulefree_options, component_requested, planned_updates)
@@ -3740,19 +3855,15 @@ def _train_worker(args: argparse.Namespace, device: torch.device,
     model.configure_training(gradient_accumulation_steps=args.gradient_accumulation_steps)
 
     specs = parse_dataset_specs(args.datasets)
-    dataset = MixedPackedPretrainingDataset(
-        specs, tokenizer, args.sequence_length, args.seed, args.hf_token,
-        args.cache_train_datasets, args.dataset_cache_dir, rank, world_size, cfg.target_protocol,
-        partition=train_partition, download_workers=args.dataset_download_workers,
-        prefetch_shards=args.dataset_prefetch_shards,
-    )
+    dataset = make_plan_training_dataset(specs, tokenizer, args, rank, world_size,
+                                         cfg.target_protocol, train_partition,
+                                         stages[plan_index] if stages else None)
     if plan:
         dataset.plan_metadata = plan_checkpoint_metadata(plan, stages, plan_index,
                                                         stages[plan_index]['start_step'])
     # DataLoader draws a base seed even with no workers. Keep it independent
     # of routing/dropout RNG, and create the iterator only after data restore.
-    loader = DataLoader(dataset, batch_size=args.batch_size, num_workers=0,
-                        generator=torch.Generator().manual_seed(args.seed + rank))
+    loader = training_data_loader(dataset, args.batch_size, args.seed + rank)
 
     loss_adapter = _TrainingLossAdapter(model)
     engine = None
@@ -3832,7 +3943,7 @@ def _train_worker(args: argparse.Namespace, device: torch.device,
         del loaded_state
         if plan:
             dataset.plan_metadata = plan_checkpoint_metadata(plan, stages, plan_index, resume_step)
-        if resume_step > args.max_steps:
+        if args.max_steps is not None and resume_step > args.max_steps:
             raise ValueError(
                 f"Resume checkpoint step {resume_step} exceeds --max-steps "
                 f"{args.max_steps}"
@@ -3840,11 +3951,11 @@ def _train_worker(args: argparse.Namespace, device: torch.device,
 
     if (engine is None and args.reset_optimizer_on_resume and
             isinstance(optimizer.lr_schedule,LRSchedule)):
-        remaining = max(1, plan_remaining_updates(accumulation, stages, resume_step) if stages else accumulation.remaining_updates(args.max_steps-resume_step))
+        remaining = optional_horizon(plan_remaining_updates(accumulation, stages, resume_step) if stages else accumulation.remaining_updates(args.max_steps-resume_step))
         optimizer.lr_schedule.options = validate_lr_schedule_options(args.lr_schedule,schedule_requested,remaining)
     if (engine is None and args.reset_optimizer_on_resume and
             isinstance(optimizer.lr_schedule, ComponentLRSchedules)):
-        remaining = max(1, plan_remaining_updates(accumulation, stages, resume_step) if stages else accumulation.remaining_updates(args.max_steps-resume_step))
+        remaining = optional_horizon(plan_remaining_updates(accumulation, stages, resume_step) if stages else accumulation.remaining_updates(args.max_steps-resume_step))
         optimizer.lr_schedule.reset_horizons(resolve_component_schedules(args.lr_schedule,
             schedule_requested, args.schedulefree_options, component_requested, remaining))
 
@@ -3882,7 +3993,8 @@ def _train_worker(args: argparse.Namespace, device: torch.device,
         run_cfg["deepspeed_config"] = ds_config
     run_cfg["distributed/world_size"] = world_size
     run_cfg["distributed/batch_size_per_rank"] = args.batch_size
-    next_window = min(accumulation.value(), max(1, args.max_steps - resume_step))
+    next_window = (min(accumulation.value(), max(1, args.max_steps - resume_step))
+                   if args.max_steps is not None else accumulation.value())
     run_cfg["distributed/effective_batch_size"] = args.batch_size * world_size * next_window
     run_cfg["distributed/effective_batch_size_cap"] = args.batch_size * world_size * args.gradient_accumulation_steps
     run_cfg["gradient_accumulation_schedule_effective"] = accumulation.state_dict()
@@ -3939,7 +4051,8 @@ def _train_worker(args: argparse.Namespace, device: torch.device,
                    "validation/checkpoint x views and training y views are synchronized collectively.")
     if plan:
         logger.log(f"TRAINING_PLAN={args.training_plan} sha256={plan['sha256']} overrides DATASETS/MAX_STEPS; "
-                   f"resolved_microsteps={args.max_steps}; optimizer/schedule continue unless explicitly reset")
+                   f"resolved_microsteps={args.max_steps if args.max_steps is not None else 'unknown (streaming epochs)'}; "
+                   "optimizer/schedule continue unless explicitly reset")
         for stage in stages:
             logger.log('stage_definition=' + json.dumps(stage, sort_keys=True))
     if args.validation_every > 0:
@@ -3951,15 +4064,17 @@ def _train_worker(args: argparse.Namespace, device: torch.device,
             logger.log(f"{namespace}: dataset={spec}, up to {cap} scored tokens per check")
     if teacher_runtime is not None:
         start_update = accumulation.completed_updates
-        stop_update = start_update + (plan_remaining_updates(accumulation, stages, resume_step) if stages else accumulation.remaining_updates(args.max_steps-resume_step))
+        remaining_updates = (plan_remaining_updates(accumulation, stages, resume_step)
+                             if stages else accumulation.remaining_updates(args.max_steps-resume_step))
         first_meta = max(start_update, cfg.teacher_meta_warmup)
         first_meta += (-first_meta) % cfg.teacher_meta_interval
-        meta_remaining = max(0, (stop_update-1-first_meta)//cfg.teacher_meta_interval+1)
-        logger.log(f"Teacher hyperoptimization: {meta_remaining} remaining meta-updates in this run "
+        meta_remaining = (max(0, (start_update + remaining_updates - 1 - first_meta)//cfg.teacher_meta_interval+1)
+                          if remaining_updates is not None else None)
+        logger.log(f"Teacher hyperoptimization: remaining meta-updates={meta_remaining if meta_remaining is not None else 'unknown until epoch ends'} "
                    f"(warmup={cfg.teacher_meta_warmup}, interval={cfg.teacher_meta_interval}, optimizer-update clock).")
-        if meta_remaining < 20:
+        if meta_remaining is not None and meta_remaining < 20:
             logger.log("WARNING: fewer than 20 remaining teacher meta-updates; use this run for smoke checks, "
-                       "not conclusions about bilevel convergence. MAX_STEPS counts microbatches; accumulation reduces optimizer updates.")
+                       "not conclusions about bilevel convergence.")
     if gain_runtime is not None:
         logger.log(f"Measured-gain teacher: {cfg.teacher_gain_probes} causal-prefix probe pairs every "
                    f"{cfg.teacher_gain_interval} optimizer updates; predictor LR={cfg.teacher_gain_lr:g}. "
@@ -4054,18 +4169,17 @@ def _train_worker(args: argparse.Namespace, device: torch.device,
         if pending_rng is not None:
             restore_rank_rng_state(pending_rng, device)
             pending_rng = None
-        for step in range(resume_step + 1, args.max_steps + 1):
-            if stages and step > stages[plan_index]['end_step']:
+        step = resume_step
+        while args.max_steps is None or step < args.max_steps:
+            step += 1
+            if stages and stages[plan_index]['end_step'] is not None and step > stages[plan_index]['end_step']:
                 dataset.close()
                 plan_index += 1
                 stage = stages[plan_index]
                 args.datasets = stage['train_sources']
-                dataset = MixedPackedPretrainingDataset(parse_dataset_specs(args.datasets), tokenizer,
-                    args.sequence_length, args.seed, args.hf_token, args.cache_train_datasets,
-                    args.dataset_cache_dir, rank, world_size, cfg.target_protocol, partition=train_partition,
-                    download_workers=args.dataset_download_workers, prefetch_shards=args.dataset_prefetch_shards)
-                loader = DataLoader(dataset, batch_size=args.batch_size, num_workers=0,
-                    generator=torch.Generator().manual_seed(args.seed + rank))
+                dataset = make_plan_training_dataset(parse_dataset_specs(args.datasets), tokenizer, args,
+                    rank, world_size, cfg.target_protocol, train_partition, stage)
+                loader = training_data_loader(dataset, args.batch_size, args.seed + rank)
                 iterator = iter(loader)
                 if teacher_runtime is not None and not args.teacher_tune_datasets.strip():
                     tune_dataset.close()
@@ -4110,16 +4224,47 @@ def _train_worker(args: argparse.Namespace, device: torch.device,
                            f"optimizer_updates={accumulation.completed_updates} "
                            f"optimizer_reset={bool(stage['optimization'])}", step,
                            {'stage/index':plan_index, 'stage/name':stage['name']})
+            batch = next(iterator)
+            epoch = batch.pop('_plan_epoch', None)
+            epoch_end = batch.pop('_plan_epoch_end', False)
+            epoch_batches = batch.pop('_plan_epoch_batches', None)
+            streamed_stage_end = batch.pop('_plan_stage_end', False)
+            if epoch_end:
+                stage = stages[plan_index]
+                stage['epochs_completed'] = epoch
+                stage['steps_per_epoch'] = epoch_batches
+                stage['epoch_end_steps'].append(step)
+                logger.log(f"stage={stage['name']} epoch={epoch}/{stage['epochs']} completed "
+                           f"microbatches={epoch_batches} step={step}", step,
+                           {'stage/epoch': epoch, 'stage/epoch_complete': 1,
+                            'stage/epoch_microbatches': epoch_batches})
+            if streamed_stage_end:
+                finish_streaming_stage(stages, plan_index, step,
+                                       args.batch_size * world_size * args.sequence_length)
+                args.max_steps = stages[-1]['end_step']
+            stage_end = bool(stages and stages[plan_index]['end_step'] is not None
+                             and step == stages[plan_index]['end_step'])
             if stages:
                 dataset.plan_metadata = plan_checkpoint_metadata(plan, stages, plan_index, step)
-            batch = next(iterator)
             batch = {k: v.to(device) for k, v in batch.items()}
             batch = apply_conditioning_supervision(batch, cfg.conditioning_tokens)
             new_window = step > window_end
             if new_window:
                 scheduled_accumulation = accumulation.value()
-                window_size = min(scheduled_accumulation, (stages[plan_index]["end_step"] if stages else args.max_steps) - step + 1)
+                stage_stop = stages[plan_index]['end_step'] if stages else args.max_steps
+                window_size = (min(scheduled_accumulation, stage_stop - step + 1)
+                               if stage_stop is not None else scheduled_accumulation)
+                window_start = step
                 window_end = step + window_size - 1
+                configure_accumulation_window(model, engine, accumulation, window_size,
+                                              args.batch_size, world_size)
+            elif stage_end and step < window_end:
+                # Earlier losses in this window used its requested length.
+                # Rescale those accumulated gradients/objectives before adding
+                # the final loss with the actual, now-known window length.
+                actual_size = step - window_start + 1
+                rescale_partial_accumulation(model, schedulefree_loss, window_size, actual_size)
+                window_size, window_end = actual_size, step
                 configure_accumulation_window(model, engine, accumulation, window_size,
                                               args.batch_size, world_size)
             update_now = step == window_end
@@ -4347,6 +4492,9 @@ def _train_worker(args: argparse.Namespace, device: torch.device,
                               'stage/microstep': step - stage['start_step'],
                               'stage/input_tokens': (step-stage['start_step']) * args.batch_size * world_size * args.sequence_length,
                               'stage/complete': int(stage_end)})
+                if epoch is not None:
+                    m['stage/epoch'] = epoch
+                    m['stage/epoch_microbatch'] = epoch_batches
                 msg = model.training_log(step, m)
                 msg += (f" optimizer_updates={accumulation.completed_updates}"
                         f" accumulation={window_size} update_boundary={int(update_now)}")
@@ -4362,7 +4510,7 @@ def _train_worker(args: argparse.Namespace, device: torch.device,
 
             if (next_validation_step is not None and update_now
                     and (step >= next_validation_step or step == args.max_steps or stage_end)):
-                scheduled_step = min(next_validation_step, args.max_steps)
+                scheduled_step = min(next_validation_step, step)
                 results = run_training_validation(model, tokenizer, optimizer, args,
                                                   device, rank, world_size)
                 metrics, descriptions = {}, []
@@ -4431,6 +4579,7 @@ def _train_worker(args: argparse.Namespace, device: torch.device,
                 if checkpoint_due:
                     next_checkpoint_step = (step // args.save_every + 1) * args.save_every
 
+        args.max_steps = step
         final_checkpoint_path = os.path.join(args.output_dir, "final.pt")
         save_training_checkpoint(
             final_checkpoint_path,

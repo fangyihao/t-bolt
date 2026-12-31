@@ -119,7 +119,7 @@ class PackedPlanTests(unittest.TestCase):
         restored = iter(resumed)
         self.assertEqual(expected, [next(restored)['input_ids'].tolist() for _ in range(10)])
 
-    def test_epoch_resolution_and_preparation_cache(self):
+    def test_epoch_resolution_never_builds_token_cache(self):
         import pyarrow as pa
         import pyarrow.parquet as pq
         folder = self.root/'data'; folder.mkdir()
@@ -130,10 +130,12 @@ class PackedPlanTests(unittest.TestCase):
         a = self.cli.resolve_plan_runtime(plan, self.args, self.tokenizer, None, 2)
         b = self.cli.resolve_plan_runtime(plan, self.args, self.tokenizer, None, 2)
         self.assertEqual(a,b)
-        self.assertEqual(a[0]['selected_tokens'], [33])
-        self.assertEqual(a[0]['steps_per_epoch'], 4)
-        self.assertEqual(a[0]['microsteps'], 16)
-        self.assertEqual(a[0]['planned_input_tokens'], 128)
+        self.assertIsNone(a[0]['selected_tokens'])
+        self.assertIsNone(a[0]['microsteps'])
+        self.assertIsNone(a[0]['end_step'])
+        self.assertEqual(a[0]['data_mode'], 'streaming')
+        self.assertFalse(list(self.root.rglob('*.bin')))
+        self.assertEqual(a[0]['train_sources'][0]['max_unique_tokens'], 33)
 
     def test_later_stage_missing_text_fails_before_preparation(self):
         from unittest.mock import patch
@@ -143,12 +145,11 @@ class PackedPlanTests(unittest.TestCase):
                           {'name':'code','max_tokens':64,'datasets':[bad]}]}
         def stream(spec, *args, **kwargs):
             return iter([{'text':'3 4 5'}] if spec.repo=='good' else [{'commit_id':'abc'}])
-        with patch.object(self.cli, 'load_managed_stream', side_effect=stream), patch.object(self.cli,'prepare_plan_corpus') as prepare:
+        with patch.object(self.cli, 'load_managed_stream', side_effect=stream):
             with self.assertRaisesRegex(ValueError, 'materialized text') as raised:
                 self.cli.resolve_plan_runtime(plan, self.args, self.tokenizer, None, 1)
             self.assertIn("first-row columns=['commit_id']", str(raised.exception))
             self.assertIn('parquet_dir=', str(raised.exception))
-            prepare.assert_not_called()
 
     def test_missing_pooled_content_reports_exact_pattern(self):
         from unittest.mock import patch
@@ -159,15 +160,13 @@ class PackedPlanTests(unittest.TestCase):
         def stream(spec, *args, **kwargs):
             return iter([{'content': '3 4 5'}] if spec.data_files[0].startswith('Synthetic-Code/')
                         else [{'commit_id': 'abc', 'rel_path': 'example.py'}])
-        with patch.object(self.cli, 'load_managed_stream', side_effect=stream), \
-                patch.object(self.cli, 'prepare_plan_corpus') as prepare:
+        with patch.object(self.cli, 'load_managed_stream', side_effect=stream):
             with self.assertRaises(ValueError) as raised:
                 self.cli.resolve_plan_runtime(plan, self.args, self.tokenizer, None, 1)
             message = str(raised.exception)
             self.assertIn("data_files=['Nemotron-Code-Metadata/*.parquet']", message)
             self.assertIn("first-row columns=['commit_id', 'rel_path']", message)
             self.assertIn('change to the data mixture', message)
-            prepare.assert_not_called()
 
     def test_synthetic_code_preflight_checks_all_five_categories(self):
         from unittest.mock import patch
@@ -191,7 +190,8 @@ class PackedPlanTests(unittest.TestCase):
             runtime = self.cli.resolve_plan_runtime(plan, self.args, self.tokenizer, None, 1)
         self.assertEqual(patterns, plan['stages'][1]['datasets'][2]['data_files'])
         self.assertEqual(len(runtime), 2)
-        self.assertEqual(runtime[0]['selected_tokens'], [33])
+        self.assertIsNone(runtime[0]['selected_tokens'])
+        self.assertIsNone(runtime[0]['end_step'])
         self.assertEqual(runtime[1]['microsteps'], 4)
 
     def test_holdout_and_sampling_are_stable(self):
