@@ -217,8 +217,10 @@ class ShardPrefetchTests(unittest.TestCase):
 
     def test_cli_validation(self):
         parser = cli.build_parser()
-        self.assertEqual(parser.parse_args(['train']).dataset_prefetch_shards, 0)
-        self.assertEqual(parser.parse_args(['train', '--dataset-prefetch-shards', '4']).dataset_prefetch_shards, 4)
+        for command in (['train'], ['evaluate', '--checkpoint', 'test.pt'],
+                        ['cache-datasets'], ['buddy-prior', '--output-file', 'prior.json']):
+            self.assertEqual(parser.parse_args(command).dataset_prefetch_shards, 0)
+            self.assertEqual(parser.parse_args(command + ['--dataset-prefetch-shards', '4']).dataset_prefetch_shards, 4)
         for bad in ('-1', '1.5', 'abc', True, None):
             with self.subTest(bad=bad), self.assertRaises(cli.argparse.ArgumentTypeError):
                 cli.nonnegative_prefetch_shards(bad)
@@ -258,7 +260,7 @@ class ShardPrefetchTests(unittest.TestCase):
             self.assertEqual(sum(b['_plan_epoch_end'] for b in actual), 2)
         self.assert_no_workers()
 
-    def test_bulk_mode_takes_precedence_over_prefetch(self):
+    def test_bulk_mode_receives_prefetch_window_without_an_outer_pool(self):
         spec = cli.DatasetSourceSpec(repo='fixture/bulk', revision='a' * 40, data_files=['*.parquet'])
         with patch('huggingface_hub.HfApi.list_repo_files', return_value=['0.parquet', '1.parquet']), \
                 patch.object(cli, '_cache_hub_files', return_value=self.files[:2]) as bulk, \
@@ -266,7 +268,7 @@ class ShardPrefetchTests(unittest.TestCase):
             ds = cli.load_managed_stream(spec, None, cache_all=True, cache_dir=str(self.root / 'cache'),
                                          prefetch_shards=4, download_workers=3)
             self.assertEqual(len(list(ds)), 4)
-            self.assertEqual(bulk.call_args.args[-1], 3)
+            self.assertEqual(bulk.call_args.args[-2:], (3, 4))
 
     def test_cache_only_probes_do_not_flip_offline_flags_during_transfers(self):
         from concurrent.futures import ThreadPoolExecutor
@@ -333,7 +335,7 @@ class ShardPrefetchTests(unittest.TestCase):
 
     def test_launcher_forwards_settings_and_rejects_invalid_lookahead(self):
         root = Path(__file__).resolve().parents[1]
-        env = {**os.environ, 'PYTHON': sys.executable, 'DRY_RUN': '1', 'RUN_EVAL': '0',
+        env = {**os.environ, 'PYTHON': sys.executable, 'DRY_RUN': '1', 'RUN_EVAL': '1',
                'TRAINING_PLAN': str(root / 'training_plans/nemotron_two_stage.json'),
                'CACHE_TRAIN_DATASETS': '0', 'DATASET_PREFETCH_SHARDS': '4',
                'DATASET_DOWNLOAD_WORKERS': '3', 'SEEDS': '1234', 'WANDB_MODE': 'disabled'}
@@ -349,10 +351,19 @@ class ShardPrefetchTests(unittest.TestCase):
                 self.assertIn('--dataset-prefetch-shards 4', run.stdout)
                 self.assertIn('--dataset-download-workers 3', run.stdout)
                 self.assertNotIn('--cache-train-datasets', run.stdout)
+                evaluation = [line for line in run.stdout.splitlines() if line.startswith('CMD:') and ' evaluate ' in line]
+                self.assertEqual(len(evaluation), 1, run.stdout)
+                self.assertIn('--dataset-prefetch-shards 4', evaluation[0])
                 if 'buddy' in selection:
                     commands = [line for line in run.stdout.splitlines() if line.startswith('CMD:')]
                     prior = next(line for line in commands if ' buddy-prior ' in line)
                     self.assertIn('--dataset-prefetch-shards 4', prior)
+        env.update(CACHE_ONLY='1', CACHE_TRAIN_DATASETS='1')
+        cached = subprocess.run(['bash', str(root / 'run_all_experiments.sh')],
+                                cwd=root, env=env, capture_output=True, text=True, timeout=30)
+        self.assertEqual(cached.returncode, 0, cached.stdout + cached.stderr)
+        self.assertIn(' cache-datasets ', cached.stdout)
+        self.assertIn('--dataset-prefetch-shards 4', cached.stdout)
         env['DATASET_PREFETCH_SHARDS'] = '-1'
         run = subprocess.run(['bash', str(root / 'run_all_experiments.sh')],
                              cwd=root, env=env, capture_output=True, text=True, timeout=30)

@@ -296,7 +296,7 @@ class CheckpointDataResumeTests(unittest.TestCase):
     def test_old_individual_file_cache_and_current_snapshot_resume_match(self):
         original = self.dataset()
         # The former bulk path called hf_hub_download once per selected shard.
-        def previous_bulk(files, token, workers):
+        def previous_bulk(files, token, workers, prefetch_shards=0):
             return [cli._cached_hub_file(file, token) for file in files]
         with patch.object(cli, '_cache_hub_files', side_effect=previous_bulk):
             iterator = self.loader(original)
@@ -323,6 +323,15 @@ class CheckpointDataResumeTests(unittest.TestCase):
             'files': [f'hf://datasets/{spec.repo}/{name}' for name in names]}))
         with patch('datasets.load_dataset', side_effect=OSError('no direct Hub prepared cache')):
             original = self.dataset([spec])
+            if original.cache_all:
+                # Emulate an older bulk run's prepared Arrow source. Current
+                # readers must reuse it so the checkpoint identity is stable.
+                from datasets import load_dataset_builder
+                urls = json.loads(manifest.read_text())['files']
+                local = cli._cache_hub_files(urls, None, 3)
+                builder = load_dataset_builder('parquet', data_files={'train': local},
+                                               cache_dir=str(self.root / 'datasets'))
+                builder.download_and_prepare()
             iterator = self.loader(original, 2)
             for _ in range(4):
                 next(iterator)

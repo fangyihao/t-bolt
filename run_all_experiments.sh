@@ -432,7 +432,8 @@ fi
 if [[ "${ACTIVATION_CHECKPOINTING}" == "1" ]]; then
   OPTIONAL_TRAIN_ARGS+=(--activation-checkpointing)
 fi
-OPTIONAL_EVAL_ARGS=(--dataset-download-workers "${DATASET_DOWNLOAD_WORKERS}")
+OPTIONAL_EVAL_ARGS=(--dataset-download-workers "${DATASET_DOWNLOAD_WORKERS}"
+                    --dataset-prefetch-shards "${DATASET_PREFETCH_SHARDS}")
 if [[ "${CACHE_TRAIN_DATASETS}" == "1" ]]; then
   OPTIONAL_TRAIN_ARGS+=(--cache-train-datasets)
 fi
@@ -815,6 +816,7 @@ if [[ "${CACHE_ONLY}" == "1" ]]; then
   fi
   cache_args=("${PYTHON}" "${TRAIN_PY}" cache-datasets
               --dataset-download-workers "${DATASET_DOWNLOAD_WORKERS}"
+              --dataset-prefetch-shards "${DATASET_PREFETCH_SHARDS}"
               --datasets "${DATASETS}" --validation-datasets "${VALIDATION_DATASETS}"
               --tasks "${TASKS}")
   [[ "${CACHE_TRAIN_DATASETS}" == "1" ]] && cache_args+=(--cache-train-datasets)

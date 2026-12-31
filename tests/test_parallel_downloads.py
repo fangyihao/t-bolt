@@ -104,7 +104,8 @@ class ParallelDownloadTests(unittest.TestCase):
         self.assertNotEqual(completed[0], names[0])
         self.assertEqual([Path(p).read_text() for p in paths], order)
         self.assertEqual(len([r for r in requests if r[0] == 'GET']), len(names))
-        self.assertEqual(snapshot.call_count, 1)
+        self.assertEqual(snapshot.call_count, 3)
+        self.assertTrue(all(len(call.kwargs['allow_patterns']) <= 3 for call in snapshot.call_args_list))
         self.assertEqual(snapshot.call_args.kwargs['max_workers'], 3)
         self.assertNotIn('local_dir', snapshot.call_args.kwargs)
         self.assertNotIn('tqdm_class', snapshot.call_args.kwargs)  # Preserve native aggregate bars.
@@ -120,6 +121,39 @@ class ParallelDownloadTests(unittest.TestCase):
         self.assertEqual([Path(p).read_text() for p in paths], selected)
         self.assertEqual([n for method, n in requests if method == 'GET'], selected)
         self.assertEqual(snapshot.call_args.kwargs['max_workers'], 1)
+
+    def test_explicit_prefetch_bounds_each_native_snapshot_window(self):
+        names = [f'{i}.parquet' for i in range(7)]
+        requests, metadata = self.native_hub(names)
+        with patch('huggingface_hub.snapshot_download', wraps=hub.snapshot_download) as snapshot:
+            result = cli._cache_hub_files([f'hf://datasets/example/repo/{name}' for name in names],
+                                          'fixture-token', 8, prefetch_shards=1)
+        self.assertEqual([Path(p).read_text() for p in result], names)
+        self.assertEqual([call.kwargs['allow_patterns'] for call in snapshot.call_args_list],
+                         [names[i:i+2] for i in range(0, 7, 2)])
+        self.assertTrue(all(call.kwargs['max_workers'] == 2 for call in snapshot.call_args_list))
+        self.assertEqual(metadata.call_count, 1)
+        self.assertEqual(sum(method == 'GET' for method, _ in requests), 7)
+
+    def test_failed_window_retries_once_and_never_submits_later_windows(self):
+        names = [f'{i}.parquet' for i in range(6)]
+        seen = []
+        def snapshot(**kw):
+            seen.append(kw['allow_patterns'])
+            if len(seen) == 2:
+                raise RuntimeError(XET_401)
+            if len(seen) == 3:
+                raise OSError('HTTP retry failed')
+            for name in kw['allow_patterns']:
+                (self.root / name).write_text(name)
+            return str(self.root)
+        with patch('huggingface_hub.snapshot_download', side_effect=snapshot), \
+                patch('huggingface_hub.resolve_revision', return_value='b' * 40), \
+                patch.object(hub_constants, 'HF_HUB_DISABLE_XET', False):
+            with self.assertRaisesRegex(OSError, 'HTTP retry failed'):
+                cli._cache_hub_files([f'hf://datasets/example/repo/{n}' for n in names], None, 8, 1)
+        self.assertEqual(seen, [names[:2], names[2:4], names[2:4]])
+        self.assertTrue((self.root / names[0]).is_file())
 
     def test_mixed_repositories_revisions_local_files_and_duplicates(self):
         local = self.root / 'local.parquet'
@@ -192,7 +226,7 @@ class ParallelDownloadTests(unittest.TestCase):
         self.assertEqual(set(gets), set(names[1:]))
         self.assertEqual(len(gets), len(set(gets)))
         self.assertTrue(set(names[:3]).issubset(xet_calls))
-        self.assertEqual(snapshot.call_count, 2)
+        self.assertEqual(snapshot.call_count, 3)  # First window, its HTTP retry, second window.
         self.assertEqual(repo_info.call_count, 1)  # Pin once, even if a branch moves during retry.
         self.assertEqual(snapshot.call_args_list[0].kwargs, snapshot.call_args_list[1].kwargs)
         self.assertEqual(snapshot.call_args.kwargs['revision'].resolved, 'b' * 40)
@@ -250,9 +284,10 @@ class ParallelDownloadTests(unittest.TestCase):
         with patch('datasets.load_dataset', side_effect=OSError('no prepared cache')), \
                 patch.object(cli, '_cache_hub_files', wraps=cli._cache_hub_files) as cache:
             actual = cli.load_managed_stream(spec, None, True, str(self.root), download_workers=3)
-            cache.assert_called_once_with(files, None, 3)
+            cache.assert_called_once_with(files, None, 3, 0)
             expected = [f'{i}-{suffix}' for i in range(4) for suffix in ('first', 'last')]
-            self.assertEqual(actual['text'][:], expected)
+            self.assertEqual([row['text'] for row in actual], expected)
+            self.assertFalse(list(self.root.rglob('*.arrow')))
         with patch('datasets.load_dataset', side_effect=OSError('no prepared cache')), \
                 patch.object(cli, '_cache_hub_files', side_effect=AssertionError('bulk fetch')), \
                 patch.object(cli, '_cached_hub_file', wraps=cli._cached_hub_file) as fetch:

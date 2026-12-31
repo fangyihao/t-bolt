@@ -192,10 +192,13 @@ def worker(rank, root, world, live=False):
         args = SimpleNamespace(validation_datasets={'a':'fixture', 'b':'fixture'},
             validation_max_tokens=19, validation_sequence_length=8, seed=37,
             validation_scoring_mode='parallel', hf_token=None, cache_validation_datasets=False, dataset_download_workers=3,
-            dataset_cache_dir=None, validation_progress_interval=0)
+            dataset_cache_dir=None, validation_progress_interval=0, dataset_prefetch_shards=2)
         before = cli.capture_rank_rng_state(CPU)
-        with patch.object(cli, 'load_managed_stream', return_value=ROWS):
+        with patch.object(cli, 'load_managed_stream', return_value=ROWS) as data_load:
             result = cli.run_training_validation(m, Tokenizer(), ViewOptimizer(m), args, CPU, rank, world)
+            if rank == 0:
+                assert data_load.call_count == 2
+                assert all(call.kwargs['prefetch_shards'] == 2 for call in data_load.call_args_list)
         assert m.training and not m.child.training and float(m.weight.detach()) == .125
         assert m.controller.records == ['original']
         assert_rng_same(before, cli.capture_rank_rng_state(CPU))
@@ -249,6 +252,7 @@ def worker(rank, root, world, live=False):
         # while its adapter dispatches forwards; one atomic JSON writer.
         import lm_eval
         args = cli.build_parser().parse_args(['evaluate', '--checkpoint', 'fixture.pt',
+            '--dataset-prefetch-shards', '3',
             '--output-file', str(Path(root)/'evaluation.json'), '--eval-progress-interval', '0',
             '--validation-max-tokens', '19', '--validation-sequence-length', '8',
             '--eval-batch-size', '2', '--eval-max-length', '8', '--seed', '37'])
@@ -262,10 +266,12 @@ def worker(rank, root, world, live=False):
         with patch.object(cli, 'load_model_from_checkpoint', return_value=(tiny_tbolt(), Tokenizer(),
                           {'step': 12, 'extra': {'base_model': 'fixture'}})), \
              patch.object(cli, 'configure_dataset_cache', return_value=None), \
-             patch.object(cli, 'load_managed_stream', return_value=ROWS), \
+             patch.object(cli, 'load_managed_stream', return_value=ROWS) as final_data_load, \
              patch.object(cli, '_cache_first_harness_manager', return_value=None), \
              patch.object(lm_eval, 'simple_evaluate', side_effect=harness):
             cli._evaluate_checkpoint_worker(args, CPU, rank, world)
+            if rank == 0:
+                assert final_data_load.call_args.kwargs['prefetch_shards'] == 3
         saved = json.loads(Path(root, 'evaluation.json').read_text())
         assert saved['evaluation_parallelism']['world_size'] == world
         assert saved['validation_tiny']['nll'] == actual_validation['nll']

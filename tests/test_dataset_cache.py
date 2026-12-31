@@ -56,12 +56,13 @@ class DatasetCacheTests(unittest.TestCase):
                 cache_dir = str(self.root / filename)
                 seen = []
 
-                def load(spec, token, cache_all=False, cache_dir=None, download_workers=8):
+                def load(spec, token, cache_all=False, cache_dir=None, download_workers=8, prefetch_shards=0):
                     self.assertTrue(cache_all)
                     self.assertEqual(download_workers, 3)
                     seen.append((spec.repo, spec.config))
                     if spec.data_files:
-                        return original_load(spec, token, cache_all, cache_dir, download_workers=download_workers)
+                        return original_load(spec, token, cache_all, cache_dir,
+                                             download_workers=download_workers, prefetch_shards=prefetch_shards)
                     return Dataset.from_dict({"text": ["fixture"]})
 
                 downloaded_names = []
@@ -88,7 +89,7 @@ class DatasetCacheTests(unittest.TestCase):
                                           "--dataset-download-workers", "3")
                     self.assertEqual(seen, [(s["repo"], s["config"]) for s in sources])
                     self.assertEqual(len(seen), 8)
-                    self.assertEqual(downloads.call_count, len(listings))
+                    self.assertEqual(downloads.call_count, sum((len(names) + 2) // 3 for names in listings.values()))
                     self.assertEqual(len(downloaded_names), sum(map(len, listings.values())))
                     self.assertEqual(output.count("row count unavailable for iterable dataset"), 3)
                     expected_code_shards = len(listings["nvidia/Nemotron-Pretraining-Code-v2"])
@@ -102,7 +103,7 @@ class DatasetCacheTests(unittest.TestCase):
                                  "--dataset-cache-dir", cache_dir, "--dataset-download-workers", "3")
                     listing.assert_not_called()
 
-    def test_local_parquet_cli_keeps_known_row_count(self):
+    def test_local_parquet_cli_does_not_prepare_arrow_or_count_rows(self):
         import pyarrow as pa
         import pyarrow.parquet as pq
         data_dir = self.root / "data"
@@ -114,7 +115,9 @@ class DatasetCacheTests(unittest.TestCase):
                 {"repo": "local", "parquet_dir": "data"}]}]}))
         output = self.command("--training-plan", str(plan_path), "--cache-train-datasets",
                               "--dataset-cache-dir", str(self.root / "cache"))
-        self.assertIn("Prepared 2 rows for local/train", output)
+        self.assertIn("Cached 1 Parquet shards for local/train; row count unavailable", output)
+        self.assertFalse(list(self.root.rglob('*.arrow')))
+        self.assertFalse(list(self.root.rglob('*.bin')))
         self.assertIn("Requested dataset caches are ready", output)
 
     def test_validation_iterable_needs_neither_length_nor_shard_metadata(self):
@@ -122,11 +125,53 @@ class DatasetCacheTests(unittest.TestCase):
         with patch.object(cli, "load_managed_stream", return_value=stream) as load:
             output = self.command("--cache-eval-datasets", "--tasks", "",
                                   "--validation-datasets", "probe=local::default::train::text",
-                                  "--dataset-download-workers", "5")
+                                  "--dataset-download-workers", "5", "--dataset-prefetch-shards", "2")
         self.assertEqual(load.call_args.kwargs["download_workers"], 5)
+        self.assertEqual(load.call_args.kwargs["prefetch_shards"], 2)
         self.assertTrue(load.call_args.kwargs["cache_all"])
         self.assertIn("Cached validation dataset probe; row count unavailable", output)
         self.assertIn("Requested dataset caches are ready", output)
+
+    def test_bulk_dedup_preserves_distinct_revisions_and_shard_patterns(self):
+        a = dict(repo='fixture/shared', data_files=['a/*.parquet'], revision='a'*40)
+        b = {**a, 'data_files': ['b/*.parquet']}
+        c = {**a, 'revision': 'b'*40}
+        with patch.object(cli, 'load_managed_stream', return_value=IterableDataset.from_generator(unread_rows)) as load:
+            cli.cache_training_datasets([a, b, c, a], None, str(self.root), 4, 2)
+        self.assertEqual(load.call_count, 3)
+        self.assertEqual([(call.args[0].revision, call.args[0].data_files) for call in load.call_args_list],
+                         [(x['revision'], x['data_files']) for x in (a,b,c)])
+        self.assertTrue(all(call.kwargs['prefetch_shards'] == 2 for call in load.call_args_list))
+
+    def test_existing_prepared_local_arrow_remains_readable_without_rebuilding(self):
+        import pyarrow as pa
+        import pyarrow.parquet as pq
+        from datasets import load_dataset_builder
+        data = self.root / 'local'; data.mkdir()
+        file = data / 'part.parquet'
+        pq.write_table(pa.table({'text': ['1 2', '3 4']}), file)
+        cache = str(self.root / 'cache')
+        builder = load_dataset_builder('parquet', data_files={'train': [str(file)]}, cache_dir=cache)
+        builder.download_and_prepare()
+        expected = builder.as_dataset(split='train')
+        with patch('datasets.builder.DatasetBuilder.download_and_prepare',
+                   side_effect=AssertionError('must not rebuild Arrow')):
+            actual = cli.load_managed_stream(cli.DatasetSourceSpec('local', parquet_dir=str(data)),
+                                             None, True, cache, prefetch_shards=3)
+        self.assertEqual(actual._fingerprint, expected._fingerprint)
+        self.assertEqual(list(actual), list(expected))
+
+    def test_nonparquet_streaming_does_not_prepare_the_entire_source(self):
+        builder = Mock()
+        builder.config.data_files = {'train': ['data.jsonl']}
+        builder.as_dataset.side_effect = FileNotFoundError('no existing Arrow')
+        builder.as_streaming_dataset.return_value = IterableDataset.from_generator(unread_rows)
+        with patch('datasets.load_dataset_builder', return_value=builder):
+            actual = cli.load_managed_stream(cli.DatasetSourceSpec('fixture/jsonl'), None, False,
+                                             str(self.root), prefetch_shards=3)
+        self.assertIsInstance(actual, IterableDataset)
+        builder.download_and_prepare.assert_not_called()
+        builder.as_streaming_dataset.assert_called_once_with(split='train')
 
     def test_empty_prepared_validation_dataset_reports_zero_rows(self):
         with patch.object(cli, "load_managed_stream", return_value=Dataset.from_dict({"text": []})):

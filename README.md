@@ -1850,12 +1850,16 @@ torchrun selects Gloo for debugging. `--num-devices` itself requires CUDA when >
   For 4 GPUs, batch size 1, and accumulation 8, this is 32 sequences.
 - `MAX_STEPS` continues to count microbatches **per rank**, not optimizer updates.
   Increasing GPU count with other settings fixed increases total training tokens.
-- Streaming and cached datasets are partitioned across ranks **before tokenization
-  and packing**, using `datasets.distributed.split_dataset_by_node`. If source
+- Uncapped token-budget streams, whether remote or cached, are partitioned across
+  ranks **before tokenization and packing**, using `datasets.distributed.split_dataset_by_node`. If source
   shards do not divide evenly, Datasets falls back to example selection; data
   reading may then scale less efficiently. Each assigned source repeats on its
   own rank after exhaustion. An assignment with too few tokens for one packed
   sequence raises an error rather than spinning forever.
+- Epoch stages and capped sources instead pack the same ordered stream on each
+  rank, then assign disjoint sequences/global-batch slices. This keeps epoch ends
+  and selected-token caps consistent without an upfront count; it duplicates
+  CPU tokenization across ranks as described in the training-plan section.
 - Routing randomness differs by rank after model parameters are synchronized.
   Resource projection stays local to each rank's batch. Logged loss/routing
   metrics are averaged across equal-size rank batches; this is not a global
@@ -4084,28 +4088,49 @@ DATASET_CACHE_DIR="$HOME/.cache/token-mor-datasets" \
 bash run_all_experiments.sh
 ```
 
-- `CACHE_TRAIN_DATASETS=1` prepares every source in `DATASETS` before loading
-  model weights. Training reads memory-mapped local datasets or iterates locally
-  cached Parquet shards for explicit training-plan `data_files`. Source weights,
+- `CACHE_TRAIN_DATASETS=1` downloads every selected source in `DATASETS` before
+  loading model weights. Training tokenizes rows on demand from locally cached
+  Parquet shards or existing memory-mapped Arrow datasets. New Parquet caches
+  create neither a duplicate Arrow copy nor token files. Source weights,
   packing, ordering, and configured splits are retained. With a training plan,
   startup bulk-caches the active stage; later stages bulk-cache each source when
   opened. A cache-only command with a plan visits all stages upfront.
 - `CACHE_EVAL_DATASETS=1` prepares validation and all selected `TASKS` before
   loading the checkpoint, including MMLU subtasks and few-shot data loaded by
-  the Harness task definitions. Validation then reads its prepared local dataset.
+  the Harness task definitions. Validation tokenizes cached rows on demand.
 - `DATASET_DOWNLOAD_WORKERS` / `--dataset-download-workers` sets the maximum
   concurrent **Parquet shard downloads per snapshot or prefetch iterator**,
   default **8**. Set it to
   **1** for serial downloads. It must be a positive integer. The launcher forwards
   it to training, final evaluation, cache-only commands and BUDDY prior preparation;
   training also passes it to periodic validation and teacher-tuning loaders.
-- `DATASET_PREFETCH_SHARDS` / `--dataset-prefetch-shards` enables bounded
-  lookahead for lazy training and teacher-tuning streams, including streaming
-  epoch stages and BUDDY prior calibration. Default **0** disables it. This is a training option;
-  evaluation and cache-only commands retain their existing behavior.
+- `DATASET_PREFETCH_SHARDS` / `--dataset-prefetch-shards` is shared by **train,
+  evaluate, buddy-prior, and cache-datasets**, including periodic validation,
+  teacher tuning and all training-plan stages. For streaming, **N > 0** allows
+  the current shard plus at most N future shards; default **0** is sequential.
+  Bulk caching bounds each `snapshot_download` selection to **N+1 files** when
+  N is positive, or **DATASET_DOWNLOAD_WORKERS files** at zero. Its active
+  transfers are bounded by the smaller of the worker count and window size.
 - `DATASET_CACHE_DIR` selects a shared Hugging Face Datasets cache directory.
   Omit it to use `HF_DATASETS_CACHE` or the usual Hugging Face default. Hub-managed
   source blobs can still use the separate Hugging Face Hub cache.
+
+The same on-demand tokenization policy applies across data-consuming modes:
+
+| Mode | Tokenization | Parquet transfers |
+|---|---|---|
+| Training with/without a plan, teacher tuning, BUDDY calibration | As documents are consumed; no upfront token count/cache | Bounded prefetch, or explicit bulk caching first |
+| Periodic validation and final validation NLL/PPL | As the coordinator packs scoring chunks; existing distributed grouping is preserved | Same prefetch setting, or explicit bulk caching first |
+| Bulk/cache-only | None; no tokenizer/model is loaded and no rows are scanned for logging | All selected shards, in bounded native snapshot windows |
+| Local Parquet or existing Arrow data | As rows are consumed | No remote downloads |
+
+Schema checks still read only their required first row without prefetch. Small
+`plan_shards`/`cache_first_manifests` files record shard identities/order, not
+tokenized corpora. Existing prepared Arrow caches and older prepared-token
+checkpoints remain readable. Non-Parquet bulk builders and LM Evaluation Harness
+task construction keep their own format-specific preparation; these shard
+controls do not override third-party task downloaders. Downstream model requests
+are tokenized during scoring, with their existing batch grouping retained.
 - `CACHE_ONLY=1` downloads/prepares the selected datasets and exits without
   loading model weights, requiring a checkpoint, or running training/evaluation.
   Set at least one of the two caching switches with this option.
@@ -4150,12 +4175,13 @@ CACHE_ONLY=1 CACHE_TRAIN_DATASETS=1 bash run_all_experiments.sh
 ```
 
 Bulk Parquet caching uses **`huggingface_hub.snapshot_download`**, with
-`max_workers=DATASET_DOWNLOAD_WORKERS` (Python: `--dataset-download-workers`).
+`max_workers=min(DATASET_DOWNLOAD_WORKERS, window_size)`.
 This applies to `CACHE_ONLY=1` with a caching switch, `--cache-train-datasets`,
 `--cache-eval-datasets`, and periodic validation with `--cache-validation-datasets`.
 Both explicit training-plan `data_files` and configuration/split Parquet manifests
 use this path. Repository/revision groups are handled sequentially; the native
-snapshot downloader transfers shards within a group concurrently. There is no
+snapshot downloader transfers a bounded selection within each group concurrently.
+Only after that window completes is the next window submitted. There is no
 outer download thread pool multiplying the worker limit.
 
 The loader first selects the exact files for the plan/configuration/split, then
@@ -4170,18 +4196,23 @@ from glob import escape
 from huggingface_hub import resolve_revision, snapshot_download
 
 revision = resolve_revision(repo_id, repo_type="dataset", revision=requested_revision, token=token)
-snapshot_path = snapshot_download(
-    repo_id=repo_id,
-    repo_type="dataset",
-    revision=revision,
-    allow_patterns=[escape(filename) for filename in selected_filenames],
-    max_workers=download_workers,
-    token=token,
-)
+window_size = prefetch_shards + 1 if prefetch_shards else download_workers
+for start in range(0, len(selected_filenames), window_size):
+    window = selected_filenames[start:start + window_size]
+    snapshot_path = snapshot_download(
+        repo_id=repo_id,
+        repo_type="dataset",
+        revision=revision,
+        allow_patterns=[escape(filename) for filename in window],
+        max_workers=min(download_workers, window_size),
+        token=token,
+    )
 ```
 
+The implementation also skips fully cached windows and wraps each call in the
+Xet-to-HTTP retry. A failed window stops the operation before later windows start.
 The revision is resolved once per uncached group, so a branch update cannot
-change the commit during an HTTP retry. No `local_dir` is set: source files stay
+change the commit between windows or during an HTTP retry. No `local_dir` is set: source files stay
 in the normal Hub blob/snapshot cache selected by `HF_HUB_CACHE` or `HF_HOME`.
 `DATASET_CACHE_DIR` continues to control Datasets preparation/manifests, not the
 Hub blob location. Fully cached selections bypass network requests, including
@@ -4213,19 +4244,21 @@ TQDM_POSITION=-1 python depth_cli.py cache-datasets \
 
 Upgrading/downgrading the Hub package can change progress rendering.
 
-The bundle prints a flushed newline message when a snapshot operation starts and
-when it finishes or fails. **It does not print periodic download-status messages.**
+The bundle prints a flushed newline message when a repository/revision group starts
+and when it finishes or fails. **It does not print periodic download-status messages.**
 Live file/byte progress remains available through Hugging Face's native bars.
 For example:
 
 ```text
-[cache] snapshot started: source=nvidia/Nemotron-CC-v2 revision=main selected=843 max_workers=32 elapsed=0.0s
-[cache] snapshot finished: source=nvidia/Nemotron-CC-v2 revision=main selected=843 max_workers=32 elapsed=900.0s
+[cache] snapshot started: source=nvidia/Nemotron-CC-v2 revision=main selected=843 max_workers=32 window_shards=32 elapsed=0.0s
+[cache] snapshot finished: source=nvidia/Nemotron-CC-v2 revision=main selected=843 max_workers=32 window_shards=32 elapsed=900.0s
 ```
 
 `selected` is the number of unique requested shards; `max_workers` is a configured
-limit, not a measurement of active network transfers. Hugging Face owns the
-completion/byte counters. A complete cache hit instead prints
+limit, not a measurement of active network transfers. `window_shards` bounds each
+native snapshot selection. Hugging Face owns completion/byte counters, which
+restart for each window. Smaller windows can add metadata overhead; use a larger
+window for high-throughput bulk caching. A complete cache hit instead prints
 `[cache] Reusing ... cached Parquet shards`. Logs remain usable with
 `2>&1 | tee download.log`; native terminal bars can render differently in a log file.
 
@@ -4244,13 +4277,13 @@ mode. Training-plan preflight prints `[plan] Schema check:` before inspecting on
 row per selected category; these probes always disable prefetch and bulk caching.
 Setting the worker count alone enables neither prefetch nor bulk caching.
 
-Prepared datasets report their row count. Explicit Parquet sources remain
+Existing prepared datasets report their known row count. New raw Parquet caches remain
 iterable after their shards are cached, so their completion messages report the
 number of cached shards and state that the row count is unavailable. Logging
 does not scan these datasets to count rows. Existing cached files are reused.
 
 If Xet file reconstruction returns a CAS 401 during bulk caching, the native
-snapshot call is retried **once over HTTP** with the same credentials, resolved
+snapshot window is retried **once over HTTP** with the same credentials, resolved
 commit, exact filename selection and worker count. The first native pool finishes
 before retrying. Successfully cached shards are reused; unfinished shards are
 retried. The process switches to HTTP under a lock and logs that transition once;
@@ -4299,7 +4332,7 @@ python depth_cli.py train \
   order, irrespective of download completion order. Download failures propagate
   when the corresponding shard is needed. Each Xet reconstruction 401 retries
   once over HTTP, using the same credentials and pinned revision; the process
-  then keeps HTTP enabled. Other errors retain their existing behavior.
+then keeps HTTP enabled. Other errors retain their existing behavior.
 - Closing a source, reaching a token cap, or changing stages cancels queued
   work and waits for transfers already running to finish safely. No further
   shards are scheduled. A stop can therefore wait for up to the bounded window
@@ -4307,14 +4340,16 @@ python depth_cli.py train \
   Hub cache. The window bounds lookahead, **not cumulative cache disk usage**;
   previously consumed shards are not deleted.
 - Schema probes remain sequential and fetch only their required shard.
-  Prefetch applies during both epoch and token-budget training. Tokenization
+  Prefetch applies during both epoch and token-budget training, teacher tuning,
+  periodic/final validation and BUDDY calibration. Tokenization
   occurs on demand: the pilot stops each pass at its selected-token cap, while
   the full plan detects the end of each pass by exhausting the source. Neither
   performs an upfront token-counting pass or builds a token cache.
-- Local Parquet, prepared Arrow datasets, and prepared token files require no
-  remote prefetch. `CACHE_TRAIN_DATASETS=1` takes precedence and still requests
-  full bulk caching using `snapshot_download`; leave it **0** for bounded access.
-  Setting download workers alone does not enable prefetch.
+- Local Parquet, existing Arrow datasets, and older prepared token files require
+  no remote prefetch. Bulk-cache flags still request the complete selection,
+  using bounded `snapshot_download` windows before data consumption. Leave the
+  corresponding caching flag **0** to avoid downloading the entire selection.
+  Setting download workers alone does not enable streaming prefetch.
 
 For example, startup reports once per source/settings:
 
@@ -4346,7 +4381,8 @@ Parquet/Hub-cache paths and CPU model/optimizer updates with mocked network
 transport; they do not download the production corpora or require an accelerator.
 
 `cache-datasets` accepts `--training-plan`, `--datasets`, `--validation-datasets`,
-`--tasks`, and `--hf-token`. A training plan selects sources from **every stage**
+`--tasks`, `--hf-token`, `--dataset-download-workers`, and `--dataset-prefetch-shards`.
+A training plan selects sources from **every stage**
 and overrides `--datasets`. Use an empty `--tasks ""` to cache validation only, or an empty
 `--validation-datasets ""` to cache downstream tasks only. Direct `train` and
 `evaluate` commands accept `--cache-train-datasets` and `--cache-eval-datasets`,
@@ -4356,11 +4392,13 @@ only validation is prepared.
 Caching covers the complete selected configurations/splits or matching Parquet
 shard sets, regardless of `MAX_STEPS`, `VALIDATION_MAX_TOKENS`, `EVAL_LIMIT`,
 training-plan `max_tokens`, `max_unique_tokens`, or `sample_fraction`. Those
-training-plan limits apply later when preparing or consuming training data;
+training-plan limits apply later when consuming training data;
 they do not reduce the cache download. Caching does not download unrelated configurations or unselected
 benchmarks. Full FineWeb-Edu-Dedup caching can require substantial disk space
-and download time; raw files and prepared Arrow files may both occupy disk.
-Existing prepared datasets are reused on subsequent runs, although metadata
+and download time. New Parquet caching stores raw shards without creating Arrow
+or token copies. Old prepared datasets are retained and can still occupy disk;
+they are not deleted automatically. Non-Parquet/Harness preparation can still
+create format-specific caches. Existing prepared datasets are reused, although metadata
 checks may still access the network. This option caches datasets, not model
 weights, tokenizer assets, tokenized prompts, or model responses, and does not
 by itself guarantee fully offline execution.

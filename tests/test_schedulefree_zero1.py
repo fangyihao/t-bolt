@@ -140,12 +140,13 @@ def validation_checks(model, optimizer, reference_model, reference, rank):
     args = SimpleNamespace(validation_datasets={'tiny': 'unused'}, validation_max_tokens=8,
         validation_scoring_mode='parallel', seed=1234, validation_sequence_length=8,
         hf_token=None, cache_validation_datasets=False, dataset_download_workers=3, dataset_cache_dir=None,
-        validation_progress_interval=0.)
+        validation_progress_interval=0., dataset_prefetch_shards=2)
     with reference.checkpoint_parameters():
         expected = copy.deepcopy(reference_model.state_dict())
     before = copy.deepcopy(model.state_dict())
     rng = torch.get_rng_state().clone()
     def evaluate(candidate, *unused, **kwargs):
+        assert kwargs['prefetch_shards'] == 2
         for key, value in candidate.state_dict().items():
             torch.testing.assert_close(value, expected[key], rtol=3e-5, atol=3e-7)
         assert not candidate.training

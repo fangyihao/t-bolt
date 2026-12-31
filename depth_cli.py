@@ -403,15 +403,16 @@ def positive_download_workers(value: Any) -> int:
 
 class _SnapshotDownloadStatus:
     """Log operation boundaries; native snapshot_download owns live progress."""
-    def __init__(self, repo: str, revision: str, total: int, workers: int):
+    def __init__(self, repo: str, revision: str, total: int, workers: int, window: int):
         self.repo, self.revision = repo, revision
         self.total, self.workers = total, workers
+        self.window = window
         self.started = time.monotonic()
         self.stream = sys.stdout
 
     def report(self, state):
         print(f"\n[cache] snapshot {state}: source={self.repo} revision={self.revision} "
-              f"selected={self.total} max_workers={self.workers} "
+              f"selected={self.total} max_workers={self.workers} window_shards={self.window} "
               f"elapsed={time.monotonic() - self.started:.1f}s",
               file=self.stream, flush=True)
 
@@ -424,13 +425,16 @@ class _SnapshotDownloadStatus:
 
 
 def _cache_hub_files(files: Sequence[str], token: Optional[str],
-                     download_workers: int = DEFAULT_DATASET_DOWNLOAD_WORKERS) -> List[str]:
+                     download_workers: int = DEFAULT_DATASET_DOWNLOAD_WORKERS,
+                     prefetch_shards: int = 0) -> List[str]:
     """Bulk-cache exact selected shards with native Hugging Face snapshots.
 
-    One snapshot per repository/revision uses the Hub's own worker pool and
-    aggregate progress bars. No outer download pool multiplies max_workers.
+    Bounded selections per repository/revision use the Hub's own worker pool
+    and progress bars. No outer download pool multiplies max_workers. A positive
+    lookahead selects at most N+1 files per call; zero uses a workers-sized
+    window because a download-only operation has no reader to run ahead of.
     Existing local/Hub files are reused and results retain manifest order,
-    including duplicates. Dataset preparation stays on the caller thread.
+    including duplicates. This downloads raw files without reading/tokenizing rows.
     """
     from glob import escape
     from huggingface_hub import (snapshot_download, resolve_revision,
@@ -438,6 +442,9 @@ def _cache_hub_files(files: Sequence[str], token: Optional[str],
     from huggingface_hub.errors import LocalEntryNotFoundError
 
     workers = positive_download_workers(download_workers)
+    lookahead = nonnegative_prefetch_shards(prefetch_shards)
+    window = lookahead + 1 if lookahead else workers
+    workers = min(workers, window)
     results = [None] * len(files)
     groups = {}
     for index, path in enumerate(files):
@@ -470,25 +477,36 @@ def _cache_hub_files(files: Sequence[str], token: Optional[str],
                 f"Selected dataset shards are not fully cached and offline mode is enabled: {repo}@{revision}")
 
         options = dict(repo_id=repo, repo_type="dataset", revision=revision,
-                       # Filenames are literal selections, not new glob patterns.
-                       allow_patterns=[escape(name) for name in names],
                        max_workers=workers, token=normalize_hf_token(token))
-        with _SnapshotDownloadStatus(repo, revision, len(names), workers):
+        with _HUB_CACHE_GATE.transfer(), _SnapshotDownloadStatus(repo, revision, len(names), workers, window):
             # Resolve once so a branch update cannot change the commit between
             # the Xet attempt and its HTTP retry. The public Hub helper also
             # records the branch-to-commit ref for subsequent cache-only reads.
             options["revision"] = resolve_revision(repo_id=repo, repo_type="dataset",
                                                    revision=revision, token=options["token"])
-            # The native pool drains before returning an error. A reconstruction
-            # 401 retries this selection once over HTTP; Hub cache checks retain
-            # completed files, and only unfinished files need another transfer.
-            # No local_dir: preserve the usual HF_HUB_CACHE/HF_HOME blob cache.
-            folder = Path(_download_with_xet_fallback(snapshot_download, **options))
+            cache_revision = getattr(options['revision'], 'resolved', options['revision'])
+            downloaded = {}
+            for start in range(0, len(names), window):
+                selected = names[start:start + window]
+                # Skip complete windows without another repository listing.
+                cached_window = {name: try_to_load_from_cache(repo_id=repo, filename=name,
+                    repo_type="dataset", revision=cache_revision) for name in selected}
+                if all(isinstance(path, str) and Path(path).is_file() for path in cached_window.values()):
+                    downloaded.update(cached_window)
+                    continue
+                # Literal selections, pinned once across all windows/retries.
+                # The native pool drains before retrying this window once over
+                # HTTP. Completed files stay cached; later windows never start
+                # if this window fails. No local_dir or full-corpus future queue.
+                folder = Path(_download_with_xet_fallback(snapshot_download,
+                    **options, allow_patterns=[escape(name) for name in selected]))
+                for name in selected:
+                    local = folder / name
+                    if not local.is_file():
+                        raise FileNotFoundError(f"Snapshot is missing selected dataset shard: {repo}@{revision}/{name}")
+                    downloaded[name] = str(local)
             for index, name in entries:
-                local = folder / name
-                if not local.is_file():
-                    raise FileNotFoundError(f"Snapshot is missing selected dataset shard: {repo}@{revision}/{name}")
-                results[index] = str(local)
+                results[index] = downloaded[name]
     return results
 
 
@@ -595,11 +613,34 @@ def local_parquet_files(folder: str) -> List[str]:
     return files
 
 
+def _managed_parquet_stream(spec, files, hf_token, cache_all, cache_dir,
+                            download_workers, prefetch_shards, reuse_prepared=False):
+    from datasets import IterableDataset as HFIterableDataset, load_dataset_builder
+    if cache_all:
+        files = _cache_hub_files(files, hf_token, download_workers, prefetch_shards)
+        if reuse_prepared:
+            # Older bulk-cache checkpoints may identify a prepared Arrow copy.
+            # Read it if present, but never create one or scan rows to count them.
+            builder = load_dataset_builder('parquet', data_files={spec.split: files}, cache_dir=cache_dir)
+            try:
+                return builder.as_dataset(split=spec.split, in_memory=False)
+            except (OSError, ValueError):
+                pass
+    elif not spec.parquet_dir:
+        _log_streaming_source(spec, prefetch_shards, download_workers)
+    stream = HFIterableDataset.from_generator(_iter_cached_parquet,
+        gen_kwargs={'files': files, 'token': hf_token,
+                    'prefetch_shards': 0 if cache_all or spec.parquet_dir else prefetch_shards,
+                    'download_workers': download_workers})
+    stream._source_files = files
+    return stream
+
+
 def load_managed_stream(spec: DatasetSourceSpec, hf_token: Optional[str],
                         cache_all: bool = False, cache_dir: Optional[str] = None,
                         download_workers: int = DEFAULT_DATASET_DOWNLOAD_WORKERS,
                         prefetch_shards: int = 0) -> Any:
-    """Read a prepared disk dataset, or a stream with Parquet pre-buffering disabled."""
+    """Reuse existing prepared data or stream raw rows; tokenization belongs to consumers."""
     hf_token = normalize_hf_token(hf_token)
     download_workers = positive_download_workers(download_workers)
     prefetch_shards = nonnegative_prefetch_shards(prefetch_shards)
@@ -610,7 +651,6 @@ def load_managed_stream(spec: DatasetSourceSpec, hf_token: Optional[str],
     if spec.data_files:
         import fnmatch
         from huggingface_hub import HfApi
-        from datasets import IterableDataset as HFIterableDataset
         from datasets import config as data_config
         identity = [spec.repo, spec.revision, spec.split, spec.data_files, spec.sample_seed]
         manifest = Path(cache_dir or data_config.HF_DATASETS_CACHE) / 'plan_shards' / (plan_fingerprint(identity) + '.json')
@@ -634,36 +674,15 @@ def load_managed_stream(spec: DatasetSourceSpec, hf_token: Optional[str],
             tmp = manifest.with_suffix(f'.{os.getpid()}.tmp')
             tmp.write_text(json.dumps(dict(identity=identity, files=files)))
             os.replace(tmp, manifest)
-        if cache_all:
-            files = _cache_hub_files(files, hf_token, download_workers)
-        else:
-            _log_streaming_source(spec, prefetch_shards, download_workers)
-        stream = HFIterableDataset.from_generator(_iter_cached_parquet,
-                    gen_kwargs={'files': files, 'token': hf_token,
-                                'prefetch_shards': 0 if cache_all else prefetch_shards,
-                                'download_workers': download_workers})
-        stream._source_files = files
-        return stream
+        return _managed_parquet_stream(spec, files, hf_token, cache_all, cache_dir,
+                                       download_workers, prefetch_shards)
     if spec.parquet_dir:
-        builder = load_dataset_builder(
-            "parquet", data_files={spec.split: local_parquet_files(spec.parquet_dir)},
-            cache_dir=cache_dir,
-        )
+        return _managed_parquet_stream(spec, local_parquet_files(spec.parquet_dir),
+                    hf_token, cache_all, cache_dir, download_workers, prefetch_shards, reuse_prepared=True)
     else:
-        from datasets import load_dataset, DownloadConfig, IterableDataset as HFIterableDataset
+        from datasets import DownloadConfig
         from datasets import config as dataset_config
         repo = spec.repo
-        # Try the prepared Arrow cache with all network access disabled first.
-        try:
-            with _hf_cache_only():
-                prepared = load_dataset(
-                    repo, spec.config, split=spec.split, cache_dir=cache_dir,
-                    token=hf_token, revision=spec.revision, download_config=DownloadConfig(local_files_only=True),
-                )
-            return prepared
-        except (OSError, ConnectionError, ValueError):
-            pass
-
         # Remember the complete split's resolved shard list, not a filesystem
         # glob over a possibly incomplete Hub snapshot. No cross-split mixing.
         identity = json.dumps([repo, spec.config, spec.split, spec.revision])
@@ -679,13 +698,20 @@ def load_managed_stream(spec: DatasetSourceSpec, hf_token: Optional[str],
                 pass
         builder = None
         if files is None:
+            # A known raw manifest needs no remote builder probe. Otherwise,
+            # reuse existing Arrow without load_dataset(), which could build
+            # a full new Arrow copy even from already cached raw files.
             try:
                 with _hf_cache_only():
                     builder = load_dataset_builder(repo, spec.config, token=hf_token, revision=spec.revision,
                         cache_dir=cache_dir, download_config=DownloadConfig(local_files_only=True))
+                    return builder.as_dataset(split=spec.split, in_memory=False)
             except (OSError, ConnectionError, ValueError):
-                builder = _download_with_xet_fallback(
-                    load_dataset_builder, repo, spec.config, token=hf_token, revision=spec.revision, cache_dir=cache_dir)
+                pass
+        if files is None and builder is None:
+            builder = _download_with_xet_fallback(
+                load_dataset_builder, repo, spec.config, token=hf_token, revision=spec.revision, cache_dir=cache_dir)
+        if files is None:
             candidates = list((builder.config.data_files or {}).get(spec.split, []))
             if candidates and all(str(f).split("?", 1)[0].lower().endswith(".parquet")
                                   and (Path(str(f)).is_file() or _hub_parquet_reference(str(f))) for f in candidates):
@@ -695,32 +721,19 @@ def load_managed_stream(spec: DatasetSourceSpec, hf_token: Optional[str],
                 temporary.write_text(json.dumps({"identity": identity, "files": files}))
                 os.replace(temporary, manifest)
         if files is not None:
-            if not cache_all:
-                _log_streaming_source(spec, prefetch_shards, download_workers)
-                stream = HFIterableDataset.from_generator(
-                    _iter_cached_parquet, gen_kwargs={"files": files, "token": hf_token,
-                        "prefetch_shards": prefetch_shards, "download_workers": download_workers},
-                )
-                stream._source_files = files
-                return stream
-            local_files = _cache_hub_files(files, hf_token, download_workers)
-            builder = load_dataset_builder("parquet", data_files={spec.split: local_files}, cache_dir=cache_dir)
+            return _managed_parquet_stream(spec, files, hf_token, cache_all, cache_dir,
+                                           download_workers, prefetch_shards, reuse_prepared=True)
         else:
-            # Non-Parquet formats use the standard prepared-cache path. Try
-            # cached raw downloads first before permitting any remote fetch.
+            # Other formats can stream on demand, but their own bulk download
+            # and preparation protocol is controlled by the dataset builder.
+            if not cache_all:
+                return builder.as_streaming_dataset(split=spec.split)
             try:
                 with _hf_cache_only():
                     builder.download_and_prepare(download_config=DownloadConfig(local_files_only=True))
             except (OSError, ConnectionError, ValueError):
                 _download_with_xet_fallback(builder.download_and_prepare)
             return builder.as_dataset(split=spec.split, in_memory=False)
-    if cache_all:
-        builder.download_and_prepare()
-        return builder.as_dataset(split=spec.split, in_memory=False)
-    if hasattr(builder.config, "fragment_scan_options"):
-        import pyarrow.dataset as arrow_dataset
-        builder.config.fragment_scan_options = arrow_dataset.ParquetFragmentScanOptions(pre_buffer=False)
-    return builder.as_streaming_dataset(split=spec.split)
 
 
 def plan_document_selected(spec, text):
@@ -3777,7 +3790,8 @@ def _train_worker(args: argparse.Namespace, device: torch.device,
             raise ValueError("Bilevel teacher requires eager attention for higher-order gradients")
     if args.cache_train_datasets:
         cache_training_datasets(args.datasets, args.hf_token, args.dataset_cache_dir,
-                                download_workers=args.dataset_download_workers)
+                                download_workers=args.dataset_download_workers,
+                                prefetch_shards=args.dataset_prefetch_shards)
     if cfg.conditioning_tokens >= args.sequence_length:
         raise ValueError("conditioning-tokens must be less than sequence-length")
     initial_state = MODEL_CLASSES[args.method].prepare_training_config(
@@ -5485,7 +5499,8 @@ def run_training_validation(model, tokenizer, optimizer, args, device, rank, wor
                     cache_all=args.cache_validation_datasets, cache_dir=args.dataset_cache_dir,
                     progress_interval=args.validation_progress_interval,
                     progress_label=namespace, seed=args.seed,
-                    download_workers=args.dataset_download_workers)
+                    download_workers=args.dataset_download_workers,
+                    prefetch_shards=args.dataset_prefetch_shards)
             results[key] = {name: result[name] for name in (
                 "nll", "perplexity", "tokens", "examples_seen", "dataset_spec",
                 "sequence_length", "requested_max_tokens", "evaluation_parallelism")}
@@ -5509,6 +5524,7 @@ def evaluate_validation_nll(
     progress_label: str = "validation",
     seed: int = 1234,
     download_workers: int = DEFAULT_DATASET_DOWNLOAD_WORKERS,
+    prefetch_shards: int = 0,
 ) -> Dict[str, Any]:
     if sequence_length < 2 or max_tokens < 1:
         raise ValueError("Validation sequence length must be >= 2 and token cap must be positive")
@@ -5536,7 +5552,7 @@ def evaluate_validation_nll(
             # One canonical stream: pack before distributing. A per-rank token
             # cap or document sharding would alter boundaries and scored targets.
             ds = load_managed_stream(spec, hf_token, cache_all, cache_dir,
-                                     download_workers=download_workers)
+                                     download_workers=download_workers, prefetch_shards=prefetch_shards)
             rows = iter(ds)
             buffer, planned = [], 0
             eos = tokenizer.eos_token_id
@@ -5954,7 +5970,8 @@ def _evaluate_checkpoint_worker(args, device, rank, world_size):
     if args.cache_eval_datasets:
         _evaluation_all_ranks(device, "dataset cache", lambda: cache_evaluation_datasets(
             args.validation_datasets, "", args.hf_token, args.dataset_cache_dir,
-            download_workers=args.dataset_download_workers) if rank == 0 else None)
+            download_workers=args.dataset_download_workers,
+            prefetch_shards=args.dataset_prefetch_shards) if rank == 0 else None)
 
     def load():
         random.seed(args.seed)
@@ -6004,6 +6021,7 @@ def _evaluate_checkpoint_worker(args, device, rank, world_size):
                 args.cache_eval_datasets, args.dataset_cache_dir,
                 args.eval_progress_interval, progress_label=namespace, seed=args.seed,
                 download_workers=args.dataset_download_workers,
+                prefetch_shards=args.dataset_prefetch_shards,
             )
         if rank == 0:
             print(f"{namespace} NLL={result[key]['nll']:.6f} "
@@ -6063,8 +6081,8 @@ def _log_dataset_cache_summary(ds: Any, label: str) -> None:
     try:
         rows = len(ds)
     except TypeError:
-        # Explicit plan data_files stay iterable after cache_all downloads their
-        # shards. Counting rows would scan the whole corpus just for this log.
+        # Raw Parquet stays iterable after caching its shards. Counting rows
+        # would scan the whole corpus just for this log.
         files = getattr(ds, "_source_files", None)
         detail = f"{len(files)} Parquet shards for " if files is not None else ""
         print(f"Cached {detail}{label}; row count unavailable for iterable dataset",
@@ -6075,29 +6093,32 @@ def _log_dataset_cache_summary(ds: Any, label: str) -> None:
 
 def cache_training_datasets(spec_string: str, hf_token: Optional[str],
                             cache_dir: Optional[str],
-                            download_workers: int = DEFAULT_DATASET_DOWNLOAD_WORKERS) -> None:
+                            download_workers: int = DEFAULT_DATASET_DOWNLOAD_WORKERS,
+                            prefetch_shards: int = 0) -> None:
     seen = set()
     for spec in parse_dataset_specs(spec_string):
         key = (spec.repo, spec.config, spec.split,
-               str(Path(spec.parquet_dir).expanduser().resolve()) if spec.parquet_dir else None)
+               str(Path(spec.parquet_dir).expanduser().resolve()) if spec.parquet_dir else None,
+               spec.revision, tuple(spec.data_files or []))
         if key in seen:
             continue
         seen.add(key)
         print(f"Caching training dataset: {key}", flush=True)
         ds = load_managed_stream(spec, hf_token, cache_all=True, cache_dir=cache_dir,
-                                 download_workers=download_workers)
+                                 download_workers=download_workers, prefetch_shards=prefetch_shards)
         _log_dataset_cache_summary(ds, f"{spec.repo}/{spec.split}")
         del ds
 
 
 def cache_evaluation_datasets(validation_datasets: Dict[str, str], tasks: str,
                               hf_token: Optional[str], cache_dir: Optional[str],
-                              download_workers: int = DEFAULT_DATASET_DOWNLOAD_WORKERS) -> None:
+                              download_workers: int = DEFAULT_DATASET_DOWNLOAD_WORKERS,
+                              prefetch_shards: int = 0) -> None:
     for name, source in validation_datasets.items():
         spec = parse_eval_dataset_spec(source)
         print(f"Caching validation dataset {name}: {spec.repo}/{spec.config}", flush=True)
         ds = load_managed_stream(spec, hf_token, cache_all=True, cache_dir=cache_dir,
-                                 download_workers=download_workers)
+                                 download_workers=download_workers, prefetch_shards=prefetch_shards)
         _log_dataset_cache_summary(ds, f"validation dataset {name}")
         del ds
     names = [name.strip() for name in tasks.split(",") if name.strip()]
@@ -6125,11 +6146,13 @@ def cache_datasets_command(args: argparse.Namespace) -> None:
     args.hf_token = configure_dataset_cache(args.dataset_cache_dir, args.hf_token)
     if args.cache_train_datasets:
         cache_training_datasets(args.datasets, args.hf_token, args.dataset_cache_dir,
-                                download_workers=args.dataset_download_workers)
+                                download_workers=args.dataset_download_workers,
+                                prefetch_shards=args.dataset_prefetch_shards)
     if args.cache_eval_datasets:
         cache_evaluation_datasets(args.validation_datasets, args.tasks,
                                   args.hf_token, args.dataset_cache_dir,
-                                  download_workers=args.dataset_download_workers)
+                                  download_workers=args.dataset_download_workers,
+                                  prefetch_shards=args.dataset_prefetch_shards)
     print("Requested dataset caches are ready", flush=True)
 
 
@@ -6527,14 +6550,14 @@ def build_parser() -> argparse.ArgumentParser:
     train_p.add_argument("--datasets", default=DEFAULT_DATASETS_SPEC,
                          help="Semicolon-separated repo::config::weight::split::text_field[::parquet_dir] sources; a local folder overrides Hub loading for that source.")
     train_p.add_argument("--cache-train-datasets", action="store_true",
-                         help="Prepare all configured training sources on disk before training.")
+                         help="Bulk-cache configured raw training shards before training; tokenize only during consumption.")
     train_p.add_argument("--dataset-cache-dir", default=None)
     train_p.add_argument("--dataset-download-workers", type=positive_download_workers,
                         default=DEFAULT_DATASET_DOWNLOAD_WORKERS,
                         help="Concurrent shard downloads for bulk caching or each prefetch iterator (default: 8; 1 is serial).")
     train_p.add_argument("--dataset-prefetch-shards", type=nonnegative_prefetch_shards, default=0,
-                        help="Future Hub Parquet shards to prefetch per active training/tuning source (default: 0, disabled). "
-                             "Bounded current+N window; ignored with bulk caching. Schema probes stay sequential.")
+                        help="Future Hub Parquet shards per training/tuning/validation stream (default: 0, serial). "
+                             "Bulk caching uses N+1-file snapshot windows, or a workers-sized window at 0. Schema probes stay sequential.")
     train_p.add_argument("--hf-token", type=normalize_hf_token,
                          default=normalize_hf_token(os.environ.get("HF_TOKEN")),
                          help="Hugging Face token; blank values use normal environment/cached-login lookup.")
@@ -6791,7 +6814,9 @@ def build_parser() -> argparse.ArgumentParser:
     eval_p.add_argument("--dataset-cache-dir", default=None)
     eval_p.add_argument("--dataset-download-workers", type=positive_download_workers,
                         default=DEFAULT_DATASET_DOWNLOAD_WORKERS,
-                        help="Concurrent shard downloads for bulk Parquet caching (default: 8; 1 is serial). Streaming stays lazy.")
+                        help="Concurrent shard downloads per bulk window or prefetch iterator (default: 8; 1 is serial).")
+    eval_p.add_argument("--dataset-prefetch-shards", type=nonnegative_prefetch_shards, default=0,
+                        help="Future Hub Parquet shards per validation stream; bulk snapshot window is N+1, or workers-sized at 0. Harness tasks manage their own data.")
     eval_p.add_argument(
         "--model",
         dest="model",
@@ -6876,7 +6901,9 @@ def build_parser() -> argparse.ArgumentParser:
     cache_p.add_argument("--dataset-cache-dir", default=None)
     cache_p.add_argument("--dataset-download-workers", type=positive_download_workers,
                         default=DEFAULT_DATASET_DOWNLOAD_WORKERS,
-                        help="Concurrent shard downloads for bulk Parquet caching (default: 8; 1 is serial). Streaming stays lazy.")
+                        help="Concurrent shard downloads per bulk snapshot window (default: 8; 1 is serial).")
+    cache_p.add_argument("--dataset-prefetch-shards", type=nonnegative_prefetch_shards, default=0,
+                        help="Bound each bulk snapshot selection to N+1 files; 0 uses a workers-sized window. No tokenization or row-count pass.")
     cache_p.add_argument("--hf-token", type=normalize_hf_token,
                          default=normalize_hf_token(os.environ.get("HF_TOKEN")),
                          help="Hugging Face token; blank values use normal environment/cached-login lookup.")
@@ -6894,7 +6921,7 @@ def build_parser() -> argparse.ArgumentParser:
                         default=DEFAULT_DATASET_DOWNLOAD_WORKERS,
                         help="Concurrent shard downloads for bulk caching or each prefetch iterator (default: 8; 1 is serial).")
     prior_p.add_argument("--dataset-prefetch-shards", type=nonnegative_prefetch_shards, default=0,
-                        help="Future Hub Parquet shards to prefetch per calibration source (default: 0, disabled).")
+                        help="Future Hub Parquet shards per calibration source; bulk snapshot window is N+1, or workers-sized at 0.")
     prior_p.add_argument("--feature-layer",type=int,default=0)
     prior_p.add_argument("--scope",choices=["all","middle"],default="all")
     prior_p.add_argument("--normalization",choices=["rank_zscore","rank_cdf"],default="rank_zscore")

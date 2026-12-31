@@ -295,6 +295,17 @@ class StreamingTrainerTests(unittest.TestCase):
             for key in ('model', 'optimizer', 'training_state', 'step'):
                 self.equal(expected[key], actual[key])
 
+    def test_bulk_cached_plan_tokenizes_online_and_resumes(self):
+        output = self.root / 'bulk'
+        expected = self.run_training(output, extras=['--cache-train-datasets'])
+        actual = self.run_training(self.root / 'bulk_resume', output / 'checkpoint-5.pt',
+            ['--cache-train-datasets', '--dataset-prefetch-shards', '1', '--dataset-download-workers', '1'])
+        for key in ('model', 'optimizer', 'training_state', 'step'):
+            self.equal(expected[key], actual[key])
+        self.assertFalse(list(self.root.rglob('*.arrow')))
+        self.assertFalse(list(self.root.rglob('train.bin')))
+        self.assertFalse(list(self.root.rglob('tune.bin')))
+
 
 if __name__ == '__main__':
     unittest.main()
