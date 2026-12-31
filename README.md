@@ -2042,6 +2042,14 @@ python depth_cli.py train \
   --output-dir ./two_stage_single
 ```
 
+To overlap shard transfers with tokenization/training without bulk-caching the
+selected corpus, set `DATASET_PREFETCH_SHARDS=4 DATASET_DOWNLOAD_WORKERS=4`
+and leave `CACHE_TRAIN_DATASETS=0`. The direct training flags are
+`--dataset-prefetch-shards 4 --dataset-download-workers 4`. See
+[bounded shard prefetching](#bounded-shard-prefetching-during-training) for
+queue limits, cache storage, and resume behavior. This speeds data access; it
+does not change the epoch-stage token preparation described below.
+
 `training_plans/nemotron_two_stage_full.json` removes the Stage-1 subset cap,
 uses four epochs of the selected complete HQ corpus, and requests
 1,263,000,000,000 Stage-2 input tokens. This is an intentionally large template;
@@ -3154,8 +3162,10 @@ checked when each source reopens. Local file size/mtime changes are rejected;
 these metadata checks are not full content hashes. Keep data files and remote
 revisions unchanged, preserve the cache manifests, and use the same software
 versions. Arbitrary custom/randomized tokenizers or nondeterministic data sources
-are outside this guarantee. Training uses `num_workers=0` with no worker prefetch;
-additional workers and concurrent dataset iterators are rejected. The model RNG
+are outside this guarantee. Training uses `num_workers=0` with no DataLoader
+batch prefetch; optional shard-download threads never advance the row cursor.
+Additional DataLoader workers and concurrent iterators for the same packed
+dataset are rejected. The model RNG
 is restored after startup, but numerical bitwise equivalence still depends on
 backend kernels, software, and unchanged training settings. Extending a run that
 already flushed a final partial accumulation window can change subsequent
@@ -4029,15 +4039,22 @@ bash run_all_experiments.sh
 - `CACHE_TRAIN_DATASETS=1` prepares every source in `DATASETS` before loading
   model weights. Training reads memory-mapped local datasets or iterates locally
   cached Parquet shards for explicit training-plan `data_files`. Source weights,
-  packing, ordering, and configured splits are retained.
+  packing, ordering, and configured splits are retained. With a training plan,
+  startup bulk-caches the active stage; later stages bulk-cache each source when
+  opened. A cache-only command with a plan visits all stages upfront.
 - `CACHE_EVAL_DATASETS=1` prepares validation and all selected `TASKS` before
   loading the checkpoint, including MMLU subtasks and few-shot data loaded by
   the Harness task definitions. Validation then reads its prepared local dataset.
 - `DATASET_DOWNLOAD_WORKERS` / `--dataset-download-workers` sets the maximum
-  concurrent **Parquet shard downloads per process**, default **8**. Set it to
+  concurrent **Parquet shard downloads per snapshot or prefetch iterator**,
+  default **8**. Set it to
   **1** for serial downloads. It must be a positive integer. The launcher forwards
   it to training, final evaluation, cache-only commands and BUDDY prior preparation;
   training also passes it to periodic validation and teacher-tuning loaders.
+- `DATASET_PREFETCH_SHARDS` / `--dataset-prefetch-shards` enables bounded
+  lookahead for lazy training and teacher-tuning streams, including training-plan
+  corpus preparation and BUDDY prior calibration. Default **0** disables it. This is a training option;
+  evaluation and cache-only commands retain their existing behavior.
 - `DATASET_CACHE_DIR` selects a shared Hugging Face Datasets cache directory.
   Omit it to use `HF_DATASETS_CACHE` or the usual Hugging Face default. Hub-managed
   source blobs can still use the separate Hugging Face Hub cache.
@@ -4172,14 +4189,12 @@ no network download. Non-Parquet fallback builders and Harness-managed downstrea
 tasks keep their own download behavior; this option does not configure their
 internal workers or model/tokenizer downloads.
 
-**Without bulk caching, streaming remains lazy and downloads one required shard
-at a time.** There is no speculative background shard prefetch. This preserves
-bounded on-demand access for short runs and training-plan schema probes.
-A once-per-source `[cache] Lazy streaming:` notice identifies this path explicitly.
-Training-plan preflight also prints `[plan] Schema check:` before inspecting one
-row per selected category; this check intentionally does not bulk-cache the
-corpus. Setting the worker count alone does not enable bulk caching. To
-parallelize a large download before training, use the cache-only command above.
+**Without bulk caching, streaming downloads one required shard at a time by
+default.** Opt into a bounded lookahead with `DATASET_PREFETCH_SHARDS` as described
+below. A once-per-source/settings `[cache] Lazy streaming:` notice reports the
+mode. Training-plan preflight prints `[plan] Schema check:` before inspecting one
+row per selected category; these probes always disable prefetch and bulk caching.
+Setting the worker count alone enables neither prefetch nor bulk caching.
 
 Prepared datasets report their row count. Explicit Parquet sources remain
 iterable after their shards are cached, so their completion messages report the
@@ -4196,6 +4211,88 @@ HTTP attempt also fails, its error propagates and completed shards remain cached
 for a later run. Lazy streaming retains its single-file HTTP fallback. Ordinary
 authentication errors, TLS certificate failures and unrelated errors do not trigger
 the Xet-specific retry or disable certificate verification.
+
+### Bounded shard prefetching during training
+
+Use a small lookahead to overlap remote Parquet transfers with reading,
+tokenization, and training while keeping full-corpus bulk caching disabled:
+
+```bash
+TRAINING_PLAN=training_plans/nemotron_two_stage.json \
+CACHE_TRAIN_DATASETS=0 DATASET_PREFETCH_SHARDS=4 DATASET_DOWNLOAD_WORKERS=4 \
+EXPERIMENT_SUITE=baselines EXPERIMENT_FILTER='compare_tbolt_c075_p050' \
+SEEDS=1234 SKIP_EXISTING=1 AUTO_RESUME=1 \
+bash run_all_experiments.sh
+```
+
+The equivalent direct training options are:
+
+```bash
+python depth_cli.py train \
+  --training-plan training_plans/nemotron_two_stage.json \
+  --dataset-prefetch-shards 4 --dataset-download-workers 4 \
+  --output-dir ./two_stage_prefetch
+```
+
+- `DATASET_PREFETCH_SHARDS=N` is a nonnegative integer: **0** keeps the sequential
+  path; **N > 0** permits the current shard plus at most **N future shards** per
+  active source iterator. This includes queued, downloading, and already-complete
+  future shards. The window advances only after the current shard is consumed;
+  fast downloads cannot run ahead through the entire corpus.
+- Each iterator uses at most `min(DATASET_DOWNLOAD_WORKERS, N+1)` download
+  threads. Mixture sources open on first use. Each process/rank and each active
+  training or teacher-tuning source has its own bounded queue; this is not a
+  job-wide worker limit. Shared Hub caches reuse completed files and Hub file
+  locks coordinate concurrent requests for the same shard. Cache-only source
+  checks wait for active transfers before temporarily enabling offline mode,
+  so opening another source cannot interrupt an in-flight download.
+- Workers call the existing cache-first `hf_hub_download` path. They do not
+  tokenize documents or read rows. Rows always arrive in the original manifest
+  order, irrespective of download completion order. Download failures propagate
+  when the corresponding shard is needed. Each Xet reconstruction 401 retries
+  once over HTTP, using the same credentials and pinned revision; the process
+  then keeps HTTP enabled. Other errors retain their existing behavior.
+- Closing a source, reaching a token cap, or changing stages cancels queued
+  work and waits for transfers already running to finish safely. No further
+  shards are scheduled. A stop can therefore wait for up to the bounded window
+  of in-flight transfers. Completed speculative shards remain reusable in the
+  Hub cache. The window bounds lookahead, **not cumulative cache disk usage**;
+  previously consumed shards are not deleted.
+- Schema probes remain sequential and fetch only their required shard.
+  Prefetch applies during epoch-stage corpus preparation and to later streaming
+  stages. Epoch stages still finish preparing their selected token corpus before
+  training: the pilot stops at its 160M-token cap, but the full plan necessarily
+  prepares its entire Stage-1 corpus. Prefetch does not alter that protocol.
+- Local Parquet, prepared Arrow datasets, and prepared token files require no
+  remote prefetch. `CACHE_TRAIN_DATASETS=1` takes precedence and still requests
+  full bulk caching using `snapshot_download`; leave it **0** for bounded access.
+  Setting download workers alone does not enable prefetch.
+
+For example, startup reports once per source/settings:
+
+```text
+[cache] Lazy streaming: source=nvidia/Nemotron-CC-v2 config=High-Quality split=train; bounded shard prefetch: ahead=4 workers=4 per source iterator. Parallel bulk caching is not active for this read.
+```
+
+Existing per-file Hugging Face/Xet progress bars remain available, including
+byte rates when the backend reports them. No periodic download heartbeat is
+added. Raw shards use `HF_HUB_CACHE` or the Hub cache under `HF_HOME`;
+`DATASET_CACHE_DIR` controls dataset preparation, manifests, and token files.
+
+Checkpoint positions count **consumed rows/tokens**, never downloaded shards.
+Prefetch futures are neither serialized nor treated as consumed data. Resume
+rebuilds the bounded queue, reuses cached files, replays the saved raw-row cursor,
+and drains saved packing buffers; prepared corpora retain direct block seeks.
+Both the lookahead and download-worker count can change on resume without
+changing data identity. Keep the original plan, cache mode, datasets, source
+order, partition, tokenizer, and rank/batch settings as required by exact resume.
+
+Offline regression coverage is in `tests/test_shard_prefetch.py`: bounded
+lookahead, out-of-order completion, cancellation/cleanup, concurrent Xet-to-HTTP
+retry, cache-probe coordination, token caps, launcher forwarding, and exact
+resume with changed prefetch settings. The checkpoint fixtures exercise real
+Parquet/Hub-cache paths and CPU model/optimizer updates with mocked network
+transport; they do not download the production corpora or require an accelerator.
 
 `cache-datasets` accepts `--training-plan`, `--datasets`, `--validation-datasets`,
 `--tasks`, and `--hf-token`. A training plan selects sources from **every stage**
@@ -4268,7 +4365,8 @@ saved position currently replays preceding rows in the epoch; this can take time
 on a large source, but does not retrain those rows. Prepared token corpora use
 block seeks instead.
 
-`DATASET_DOWNLOAD_WORKERS` can change on resume (for example from 1 to 32).
+`DATASET_DOWNLOAD_WORKERS` and `DATASET_PREFETCH_SHARDS` can change on resume
+(including enabling/disabling prefetch).
 Existing files downloaded individually remain reusable by the native snapshot
 path. Keep the original datasets and manifest order, tokenizer, source weights,
 sequence length, sampling/partition settings, cache mode, per-rank batch size,

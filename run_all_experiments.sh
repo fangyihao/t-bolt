@@ -274,8 +274,13 @@ CACHE_EVAL_DATASETS="${CACHE_EVAL_DATASETS:-0}"
 CACHE_ONLY="${CACHE_ONLY:-0}"
 DATASET_CACHE_DIR="${DATASET_CACHE_DIR:-}"
 DATASET_DOWNLOAD_WORKERS="${DATASET_DOWNLOAD_WORKERS:-8}"
+DATASET_PREFETCH_SHARDS="${DATASET_PREFETCH_SHARDS:-0}"
 if [[ ! "${DATASET_DOWNLOAD_WORKERS}" =~ ^[0-9]+$ || ! "${DATASET_DOWNLOAD_WORKERS}" =~ [1-9] ]]; then
   echo "ERROR: DATASET_DOWNLOAD_WORKERS must be a positive integer" >&2
+  exit 1
+fi
+if [[ ! "${DATASET_PREFETCH_SHARDS}" =~ ^[0-9]+$ ]]; then
+  echo "ERROR: DATASET_PREFETCH_SHARDS must be a nonnegative integer" >&2
   exit 1
 fi
 RUN_TRAIN="${RUN_TRAIN:-1}"
@@ -414,6 +419,7 @@ fi
 # filter selects no learned teacher. The partition seed is independent of SEEDS.
 OPTIONAL_TRAIN_ARGS=(--teacher-tune-fraction "${TEACHER_TUNE_FRACTION}"
   --dataset-download-workers "${DATASET_DOWNLOAD_WORKERS}"
+  --dataset-prefetch-shards "${DATASET_PREFETCH_SHARDS}"
   --teacher-tune-seed "${TEACHER_TUNE_SEED}"
   --teacher-meta-batch-size "${TEACHER_META_BATCH_SIZE}"
   --teacher-meta-sequence-length "${TEACHER_META_SEQUENCE_LENGTH}")
@@ -649,6 +655,7 @@ run_one() {
             else
               local prior_args=("${PYTHON}" "${TRAIN_PY}" buddy-prior --model "${MODEL}"
                 --dataset-download-workers "${DATASET_DOWNLOAD_WORKERS}"
+                --dataset-prefetch-shards "${DATASET_PREFETCH_SHARDS}"
                 --datasets "${DATASETS}" --kind taylor --scope all --normalization rank_zscore
                 --teacher-tune-fraction "${TEACHER_TUNE_FRACTION}" --teacher-tune-seed "${TEACHER_TUNE_SEED}"
                 --seed "${seed}" --dtype "${DTYPE}" --initialization "${INITIALIZATION}"

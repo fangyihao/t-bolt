@@ -86,6 +86,8 @@ import argparse
 import dataclasses
 import copy
 import csv
+from collections import deque
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack, contextmanager, nullcontext
 from dataclasses import dataclass, asdict
 import json
@@ -133,6 +135,52 @@ DEFAULT_DATASETS_SPEC = (
 DEFAULT_DATASET_DOWNLOAD_WORKERS = 8
 _XET_HTTP_FALLBACK_LOCK = threading.Lock()
 _STREAMING_SOURCE_NOTICES = set()
+
+
+class _HubCacheGate:
+    """Allow concurrent transfers, but exclude temporary process-wide offline probes."""
+    def __init__(self):
+        self.condition = threading.Condition(threading.RLock())
+        self.transfers = 0
+        self.waiting_probes = 0
+        self.probe_owner = None
+
+    @contextmanager
+    def transfer(self):
+        with self.condition:
+            # A cache lookup inside the owning probe must observe offline mode,
+            # rather than deadlock waiting for its own context to end.
+            self.condition.wait_for(lambda: not self.waiting_probes or
+                                    self.probe_owner == threading.get_ident())
+            self.transfers += 1
+        try:
+            yield
+        finally:
+            with self.condition:
+                self.transfers -= 1
+                self.condition.notify_all()
+
+    @contextmanager
+    def probe(self):
+        with self.condition:
+            nested = self.probe_owner == threading.get_ident()
+            self.waiting_probes += 1
+            try:
+                if not nested:
+                    self.condition.wait_for(lambda: self.transfers == 0)
+                previous_owner, self.probe_owner = self.probe_owner, threading.get_ident()
+                try:
+                    # Keep the reentrant lock through flag restoration. Nested
+                    # cache probes are supported; new transfers wait outside.
+                    yield
+                finally:
+                    self.probe_owner = previous_owner
+            finally:
+                self.waiting_probes -= 1
+                self.condition.notify_all()
+
+
+_HUB_CACHE_GATE = _HubCacheGate()
 
 
 # -----------------------------------------------------------------------------
@@ -191,22 +239,23 @@ def _hf_cache_only():
     """Temporary offline probe, restoring caller settings even after a miss."""
     from huggingface_hub import constants as hub_constants
     from datasets import config as dataset_config
-    previous = (hub_constants.HF_HUB_OFFLINE, dataset_config.HF_DATASETS_OFFLINE)
-    keys = ("HF_HUB_OFFLINE", "HF_DATASETS_OFFLINE")
-    env = {key: os.environ.get(key) for key in keys}
-    try:
-        hub_constants.HF_HUB_OFFLINE = True
-        dataset_config.HF_DATASETS_OFFLINE = True
-        for key in keys:
-            os.environ[key] = "1"
-        yield
-    finally:
-        hub_constants.HF_HUB_OFFLINE, dataset_config.HF_DATASETS_OFFLINE = previous
-        for key, value in env.items():
-            if value is None:
-                os.environ.pop(key, None)
-            else:
-                os.environ[key] = value
+    with _HUB_CACHE_GATE.probe():
+        previous = (hub_constants.HF_HUB_OFFLINE, dataset_config.HF_DATASETS_OFFLINE)
+        keys = ("HF_HUB_OFFLINE", "HF_DATASETS_OFFLINE")
+        env = {key: os.environ.get(key) for key in keys}
+        try:
+            hub_constants.HF_HUB_OFFLINE = True
+            dataset_config.HF_DATASETS_OFFLINE = True
+            for key in keys:
+                os.environ[key] = "1"
+            yield
+        finally:
+            hub_constants.HF_HUB_OFFLINE, dataset_config.HF_DATASETS_OFFLINE = previous
+            for key, value in env.items():
+                if value is None:
+                    os.environ.pop(key, None)
+                else:
+                    os.environ[key] = value
 
 
 def _hub_parquet_reference(path: str) -> Optional[Dict[str, str]]:
@@ -264,6 +313,11 @@ def _download_with_xet_fallback(download, *args, **kwargs):
 
 
 def _cached_hub_file(path: str, token: Optional[str]) -> str:
+    with _HUB_CACHE_GATE.transfer():
+        return _cached_hub_file_transfer(path, token)
+
+
+def _cached_hub_file_transfer(path: str, token: Optional[str]) -> str:
     if Path(path).is_file():
         return path
     reference = _hub_parquet_reference(path)
@@ -282,14 +336,63 @@ def _cached_hub_file(path: str, token: Optional[str]) -> str:
     return _download_with_xet_fallback(hf_hub_download, **options, local_files_only=False)
 
 
-def _iter_cached_parquet(files: List[str], token: Optional[str]) -> Iterator[Dict[str, Any]]:
+def nonnegative_prefetch_shards(value: Any) -> int:
+    if isinstance(value, bool) or not re.fullmatch(r"[0-9]+", str(value)):
+        raise argparse.ArgumentTypeError("dataset-prefetch-shards must be a nonnegative integer")
+    return int(value)
+
+
+def _iter_cached_shard_paths(files: Sequence[str], token: Optional[str],
+                             prefetch_shards: int = 0,
+                             download_workers: int = DEFAULT_DATASET_DOWNLOAD_WORKERS) -> Iterator[str]:
+    """Fetch only the current shard plus a bounded lookahead, in manifest order.
+
+    Workers populate the existing Hub cache; only the caller reads rows. Futures
+    are not a data cursor and are never checkpointed. Advance the window only
+    when the caller finishes a shard, not when a download finishes.
+    """
+    lookahead = nonnegative_prefetch_shards(prefetch_shards)
+    workers = positive_download_workers(download_workers)
+    if not lookahead:
+        for file in files:
+            yield _cached_hub_file(file, token)
+        return
+    remaining = iter(files)
+    pending = deque()
+    pool = ThreadPoolExecutor(max_workers=min(workers, lookahead + 1),
+                              thread_name_prefix="tbolt-shard-prefetch")
+    try:
+        while True:
+            while len(pending) < lookahead + 1:
+                try:
+                    file = next(remaining)
+                except StopIteration:
+                    break
+                pending.append(pool.submit(_cached_hub_file, file, token))
+            if not pending:
+                return
+            # Later failures surface only if/when that shard is consumed.
+            yield pending.popleft().result()
+    finally:
+        for future in pending:
+            future.cancel()
+        # A Hub transfer already running cannot be cancelled safely. Drain it
+        # before leaving a stage/closing the iterator; never launch more work.
+        pool.shutdown(wait=True, cancel_futures=True)
+
+
+def _iter_cached_parquet(files: List[str], token: Optional[str],
+                         prefetch_shards: int = 0,
+                         download_workers: int = DEFAULT_DATASET_DOWNLOAD_WORKERS) -> Iterator[Dict[str, Any]]:
     import pyarrow.parquet as pq
-    for file in files:
-        # Download at most the next shard, not the entire training corpus.
-        local = _cached_hub_file(file, token)
-        with pq.ParquetFile(local, pre_buffer=False) as parquet:
-            for batch in parquet.iter_batches(batch_size=1024):
-                yield from batch.to_pylist()
+    paths = _iter_cached_shard_paths(files, token, prefetch_shards, download_workers)
+    try:
+        for local in paths:
+            with pq.ParquetFile(local, pre_buffer=False) as parquet:
+                for batch in parquet.iter_batches(batch_size=1024):
+                    yield from batch.to_pylist()
+    finally:
+        paths.close()
 
 
 def positive_download_workers(value: Any) -> int:
@@ -389,13 +492,16 @@ def _cache_hub_files(files: Sequence[str], token: Optional[str],
     return results
 
 
-def _log_streaming_source(spec):
-    key = (spec.repo, spec.config, spec.split, spec.revision, tuple(spec.data_files or []))
+def _log_streaming_source(spec, prefetch_shards=0, download_workers=DEFAULT_DATASET_DOWNLOAD_WORKERS):
+    key = (spec.repo, spec.config, spec.split, spec.revision, tuple(spec.data_files or []),
+           prefetch_shards, download_workers)
     if key not in _STREAMING_SOURCE_NOTICES:
         _STREAMING_SOURCE_NOTICES.add(key)
+        mode = (f"bounded shard prefetch: ahead={prefetch_shards} "
+                f"workers={min(download_workers, prefetch_shards + 1)} per source iterator. "
+                if prefetch_shards else "one required shard at a time. ")
         print(f"[cache] Lazy streaming: source={spec.repo} config={spec.config} split={spec.split}; "
-              "one required shard at a time. Parallel bulk caching is not active for this read.",
-              flush=True)
+              + mode + "Parallel bulk caching is not active for this read.", flush=True)
 
 
 def _harness_cache_first(load):
@@ -491,10 +597,12 @@ def local_parquet_files(folder: str) -> List[str]:
 
 def load_managed_stream(spec: DatasetSourceSpec, hf_token: Optional[str],
                         cache_all: bool = False, cache_dir: Optional[str] = None,
-                        download_workers: int = DEFAULT_DATASET_DOWNLOAD_WORKERS) -> Any:
+                        download_workers: int = DEFAULT_DATASET_DOWNLOAD_WORKERS,
+                        prefetch_shards: int = 0) -> Any:
     """Read a prepared disk dataset, or a stream with Parquet pre-buffering disabled."""
     hf_token = normalize_hf_token(hf_token)
     download_workers = positive_download_workers(download_workers)
+    prefetch_shards = nonnegative_prefetch_shards(prefetch_shards)
     try:
         from datasets import load_dataset_builder
     except ImportError as e:
@@ -529,9 +637,11 @@ def load_managed_stream(spec: DatasetSourceSpec, hf_token: Optional[str],
         if cache_all:
             files = _cache_hub_files(files, hf_token, download_workers)
         else:
-            _log_streaming_source(spec)
+            _log_streaming_source(spec, prefetch_shards, download_workers)
         stream = HFIterableDataset.from_generator(_iter_cached_parquet,
-                    gen_kwargs={'files':files, 'token':hf_token})
+                    gen_kwargs={'files': files, 'token': hf_token,
+                                'prefetch_shards': 0 if cache_all else prefetch_shards,
+                                'download_workers': download_workers})
         stream._source_files = files
         return stream
     if spec.parquet_dir:
@@ -586,9 +696,10 @@ def load_managed_stream(spec: DatasetSourceSpec, hf_token: Optional[str],
                 os.replace(temporary, manifest)
         if files is not None:
             if not cache_all:
-                _log_streaming_source(spec)
+                _log_streaming_source(spec, prefetch_shards, download_workers)
                 stream = HFIterableDataset.from_generator(
-                    _iter_cached_parquet, gen_kwargs={"files": files, "token": hf_token},
+                    _iter_cached_parquet, gen_kwargs={"files": files, "token": hf_token,
+                        "prefetch_shards": prefetch_shards, "download_workers": download_workers},
                 )
                 stream._source_files = files
                 return stream
@@ -658,7 +769,8 @@ def prepare_plan_corpus(spec, args, tokenizer, partition):
         counts = {'train': 0, 'tune': 0}
         total, documents, last_report = 0, 0, time.monotonic()
         stream = load_managed_stream(spec, args.hf_token, args.cache_train_datasets, args.dataset_cache_dir,
-                                     download_workers=args.dataset_download_workers)
+                                     download_workers=args.dataset_download_workers,
+                                     prefetch_shards=getattr(args, 'dataset_prefetch_shards', 0))
         rows = iter(stream)
         try:
             with (folder / 'train.tmp').open('wb') as training, (folder / 'tune.tmp').open('wb') as tuning:
@@ -863,7 +975,8 @@ class MixedPackedPretrainingDataset(IterableDataset):
                  cache_dir: Optional[str] = None, rank: int = 0,
                  world_size: int = 1, target_protocol: str = "next-token",
                  partition: Optional[DocumentPartition] = None,
-                 download_workers: int = DEFAULT_DATASET_DOWNLOAD_WORKERS):
+                 download_workers: int = DEFAULT_DATASET_DOWNLOAD_WORKERS,
+                 prefetch_shards: int = 0):
         super().__init__()
         self.rank = int(rank)
         self.world_size = int(world_size)
@@ -886,6 +999,8 @@ class MixedPackedPretrainingDataset(IterableDataset):
         self.cache_all = cache_all
         self.cache_dir = cache_dir
         self.download_workers = positive_download_workers(download_workers)
+        # Transfer policy is intentionally absent from the sample signature.
+        self.prefetch_shards = nonnegative_prefetch_shards(prefetch_shards)
         backend = getattr(tokenizer, "backend_tokenizer", None)
         tokenizer_content = (backend.to_str() if backend is not None else
                              json.dumps(tokenizer.get_vocab(), sort_keys=True))
@@ -975,7 +1090,8 @@ class MixedPackedPretrainingDataset(IterableDataset):
             return
         while True:
             ds = load_managed_stream(spec, self.hf_token, self.cache_all, self.cache_dir,
-                                     download_workers=self.download_workers)
+                                     download_workers=self.download_workers,
+                                     prefetch_shards=self.prefetch_shards)
             identity = self._source_identity(ds, spec)
             if state["identity"] is not None and state["identity"] != identity:
                 raise ValueError(f"Dataset source changed since checkpoint: {spec.repo}. "
@@ -2926,7 +3042,7 @@ def restore_rank_rng_state(state: Dict[str, Any], device: torch.device) -> None:
 def collect_training_data_state(dataset: MixedPackedPretrainingDataset,
                                 batch_size: int, gradient_accumulation_steps: int,
                                 device: torch.device) -> Dict[str, Any]:
-    """Collect all rank cursors at an optimizer boundary, with no worker prefetch."""
+    """Collect consumed-row cursors; shard downloads never advance these positions."""
     rank = dist.get_rank() if dist.is_initialized() else 0
     world_size = dist.get_world_size() if dist.is_initialized() else 1
     if dataset.rank != rank or dataset.world_size != world_size:
@@ -3628,6 +3744,7 @@ def _train_worker(args: argparse.Namespace, device: torch.device,
         specs, tokenizer, args.sequence_length, args.seed, args.hf_token,
         args.cache_train_datasets, args.dataset_cache_dir, rank, world_size, cfg.target_protocol,
         partition=train_partition, download_workers=args.dataset_download_workers,
+        prefetch_shards=args.dataset_prefetch_shards,
     )
     if plan:
         dataset.plan_metadata = plan_checkpoint_metadata(plan, stages, plan_index,
@@ -3666,7 +3783,7 @@ def _train_worker(args: argparse.Namespace, device: torch.device,
             parse_dataset_specs(tune_sources), tokenizer, args.teacher_meta_sequence_length,
             args.seed + 100003, args.hf_token, args.cache_train_datasets, args.dataset_cache_dir,
             rank, world_size, cfg.target_protocol, partition=tune_partition,
-            download_workers=args.dataset_download_workers)
+            download_workers=args.dataset_download_workers, prefetch_shards=args.dataset_prefetch_shards)
         tune_loader = DataLoader(tune_dataset, batch_size=args.teacher_meta_batch_size, num_workers=0,
                                  generator=torch.Generator().manual_seed(args.seed + 100003 + rank))
         teacher_runtime = TeacherHyperOptimizer(model, model._teacher_optimizer, tune_dataset,
@@ -3946,7 +4063,7 @@ def _train_worker(args: argparse.Namespace, device: torch.device,
                 dataset = MixedPackedPretrainingDataset(parse_dataset_specs(args.datasets), tokenizer,
                     args.sequence_length, args.seed, args.hf_token, args.cache_train_datasets,
                     args.dataset_cache_dir, rank, world_size, cfg.target_protocol, partition=train_partition,
-                    download_workers=args.dataset_download_workers)
+                    download_workers=args.dataset_download_workers, prefetch_shards=args.dataset_prefetch_shards)
                 loader = DataLoader(dataset, batch_size=args.batch_size, num_workers=0,
                     generator=torch.Generator().manual_seed(args.seed + rank))
                 iterator = iter(loader)
@@ -3956,7 +4073,7 @@ def _train_worker(args: argparse.Namespace, device: torch.device,
                         tokenizer, args.teacher_meta_sequence_length, args.seed + 100003, args.hf_token,
                         args.cache_train_datasets, args.dataset_cache_dir, rank, world_size,
                         cfg.target_protocol, partition=tune_partition,
-                        download_workers=args.dataset_download_workers)
+                        download_workers=args.dataset_download_workers, prefetch_shards=args.dataset_prefetch_shards)
                     tune_loader = DataLoader(tune_dataset, batch_size=args.teacher_meta_batch_size,
                         num_workers=0, generator=torch.Generator().manual_seed(args.seed + 100003 + rank))
                     tune_iterator = iter(tune_loader)
@@ -6168,7 +6285,8 @@ def buddy_prior_command(args):
         source_spec=args.datasets
         dataset=MixedPackedPretrainingDataset(parse_dataset_specs(args.datasets),tokenizer,args.max_length,
             args.seed,args.hf_token,args.cache_train_datasets,args.dataset_cache_dir,0,1,'next-token',
-            partition=partition, download_workers=args.dataset_download_workers)
+            partition=partition, download_workers=args.dataset_download_workers,
+            prefetch_shards=args.dataset_prefetch_shards)
         def batches():
             iterator=iter(dataset)
             for _ in range(args.samples):
@@ -6264,7 +6382,10 @@ def build_parser() -> argparse.ArgumentParser:
     train_p.add_argument("--dataset-cache-dir", default=None)
     train_p.add_argument("--dataset-download-workers", type=positive_download_workers,
                         default=DEFAULT_DATASET_DOWNLOAD_WORKERS,
-                        help="Concurrent shard downloads for bulk Parquet caching (default: 8; 1 is serial). Streaming stays lazy.")
+                        help="Concurrent shard downloads for bulk caching or each prefetch iterator (default: 8; 1 is serial).")
+    train_p.add_argument("--dataset-prefetch-shards", type=nonnegative_prefetch_shards, default=0,
+                        help="Future Hub Parquet shards to prefetch per active training/tuning source (default: 0, disabled). "
+                             "Bounded current+N window; ignored with bulk caching. Schema probes stay sequential.")
     train_p.add_argument("--hf-token", type=normalize_hf_token,
                          default=normalize_hf_token(os.environ.get("HF_TOKEN")),
                          help="Hugging Face token; blank values use normal environment/cached-login lookup.")
@@ -6622,7 +6743,9 @@ def build_parser() -> argparse.ArgumentParser:
     prior_p.add_argument("--dataset-cache-dir",default=None)
     prior_p.add_argument("--dataset-download-workers", type=positive_download_workers,
                         default=DEFAULT_DATASET_DOWNLOAD_WORKERS,
-                        help="Concurrent shard downloads for bulk Parquet caching (default: 8; 1 is serial). Streaming stays lazy.")
+                        help="Concurrent shard downloads for bulk caching or each prefetch iterator (default: 8; 1 is serial).")
+    prior_p.add_argument("--dataset-prefetch-shards", type=nonnegative_prefetch_shards, default=0,
+                        help="Future Hub Parquet shards to prefetch per calibration source (default: 0, disabled).")
     prior_p.add_argument("--feature-layer",type=int,default=0)
     prior_p.add_argument("--scope",choices=["all","middle"],default="all")
     prior_p.add_argument("--normalization",choices=["rank_zscore","rank_cdf"],default="rank_zscore")
