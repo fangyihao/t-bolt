@@ -31,38 +31,35 @@ class DownloadProgressTests(unittest.TestCase):
         for workers in (1, 3):
             with self.subTest(workers=workers):
                 log = io.StringIO()
-                def snapshot(**options):
-                    self.assertEqual(log.getvalue().count('[cache] snapshot'), 1)
-                    self.assertIn('snapshot started:', log.getvalue())
+                def download(path, token):
+                    self.assertEqual(log.getvalue().count('[cache] bulk'), 1)
+                    self.assertIn('bulk started:', log.getvalue())
                     self.assert_no_monitor()
-                    self.assertEqual(options['max_workers'], workers)
-                    self.assertNotIn('tqdm_class', options)
                     (self.root / 'a.parquet').write_text('complete')
-                    return str(self.root)
-                with patch('huggingface_hub.snapshot_download', side_effect=snapshot), \
-                        patch.object(cli.threading, 'Thread', side_effect=AssertionError('periodic monitor')), \
+                    return str(self.root / 'a.parquet')
+                with patch.object(cli, '_cached_hub_file', side_effect=download), \
                         patch.object(cli.time, 'monotonic', side_effect=[0., 0., 65.]), redirect_stdout(log):
-                    self.assertEqual(cli._cache_hub_files([self.url], 'not-for-logs', workers),
+                    self.assertEqual(cli._cache_hub_files([self.url], 'not-for-logs', workers, prefetch_shards=workers-1),
                                      [str(self.root / 'a.parquet')])
-                self.assertIn('snapshot started:', log.getvalue())
+                self.assertIn('bulk started:', log.getvalue())
                 self.assertIn(f'selected=1 max_workers={workers}', log.getvalue())
-                self.assertIn('snapshot finished:', log.getvalue())
-                self.assertEqual(log.getvalue().count('[cache] snapshot'), 2)
-                self.assertNotIn('snapshot running:', log.getvalue())
+                self.assertIn('bulk finished:', log.getvalue())
+                self.assertEqual(log.getvalue().count('[cache] bulk'), 2)
+                self.assertNotIn('bulk running:', log.getvalue())
                 self.assertIn('elapsed=65.0s', log.getvalue())
                 self.assertNotIn('not-for-logs', log.getvalue())
                 self.assert_no_monitor()
 
     def test_failure_is_reported_without_success_status(self):
         log = io.StringIO()
-        def snapshot(**options):
-            self.assertIn('snapshot started:', log.getvalue())
+        def download(path, token):
+            self.assertIn('bulk started:', log.getvalue())
             raise OSError('native pool failed')
-        with patch('huggingface_hub.snapshot_download', side_effect=snapshot), redirect_stdout(log):
+        with patch.object(cli, '_cached_hub_file', side_effect=download), redirect_stdout(log):
             with self.assertRaisesRegex(OSError, 'native pool failed'):
                 cli._cache_hub_files([self.url], None, 8)
-        self.assertIn('snapshot failed:', log.getvalue())
-        self.assertNotIn('snapshot finished:', log.getvalue())
+        self.assertIn('bulk failed:', log.getvalue())
+        self.assertNotIn('bulk finished:', log.getvalue())
         self.assert_no_monitor()
 
     def test_metadata_failure_is_reported(self):
@@ -70,8 +67,8 @@ class DownloadProgressTests(unittest.TestCase):
         with patch('huggingface_hub.resolve_revision', side_effect=OSError('metadata failure')), redirect_stdout(log):
             with self.assertRaisesRegex(OSError, 'metadata failure'):
                 cli._cache_hub_files([self.url], None, 8)
-        self.assertIn('snapshot failed:', log.getvalue())
-        self.assertNotIn('snapshot finished:', log.getvalue())
+        self.assertIn('bulk failed:', log.getvalue())
+        self.assertNotIn('bulk finished:', log.getvalue())
         self.assert_no_monitor()
 
     def test_cache_hits_and_missing_selected_file_are_reported_correctly(self):
@@ -79,17 +76,17 @@ class DownloadProgressTests(unittest.TestCase):
         local.write_text('cached')
         log = io.StringIO()
         with patch('huggingface_hub.try_to_load_from_cache', return_value=str(local)), \
-                patch('huggingface_hub.snapshot_download', side_effect=AssertionError('cache hit')), \
+                patch.object(cli, '_cached_hub_file', side_effect=AssertionError('cache hit')), \
                 redirect_stdout(log):
             self.assertEqual(cli._cache_hub_files([self.url], None, 8), [str(local)])
         self.assertIn('Reusing 1 cached Parquet shards', log.getvalue())
         local.unlink()
         log = io.StringIO()
-        with patch('huggingface_hub.snapshot_download', return_value=str(self.root)), redirect_stdout(log):
+        with patch.object(cli, '_cached_hub_file', return_value=str(self.root / 'absent.parquet')), redirect_stdout(log):
             with self.assertRaises(FileNotFoundError):
                 cli._cache_hub_files([self.url], None, 8)
-        self.assertIn('snapshot failed:', log.getvalue())
-        self.assertNotIn('snapshot finished:', log.getvalue())
+        self.assertIn('bulk failed:', log.getvalue())
+        self.assertNotIn('bulk finished:', log.getvalue())
         self.assert_no_monitor()
 
     def test_streaming_notice_is_once_per_source_and_does_not_download(self):

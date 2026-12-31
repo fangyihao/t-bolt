@@ -1,6 +1,6 @@
-"""Exact next-sample/checkpoint continuation across native snapshot caching.
+"""Exact next-sample/checkpoint continuation across bounded bulk caching.
 
-Uses real Parquet, Hub cache writes, snapshot worker pools, packing, optimizer
+Uses real Parquet, Hub cache writes, shared shard worker pools, packing, optimizer
 and checkpoint routines. Hub metadata and file transport are offline fixtures.
 """
 import copy
@@ -293,7 +293,7 @@ class CheckpointDataResumeTests(unittest.TestCase):
         self.assertIn(f"raw_rows_consumed={cursor['rows_consumed']}", log[1])
         self.assertIn(f"buffered_tokens={len(cursor['buffer'])}", log[1])
 
-    def test_old_individual_file_cache_and_current_snapshot_resume_match(self):
+    def test_serial_file_cache_and_bounded_bulk_resume_match(self):
         original = self.dataset()
         # The former bulk path called hf_hub_download once per selected shard.
         def previous_bulk(files, token, workers, prefetch_shards=0):
@@ -305,7 +305,7 @@ class CheckpointDataResumeTests(unittest.TestCase):
             state = self.disk_state(original)
             expected = [copy.deepcopy(next(iterator)) for _ in range(3)]
         downloaded_before = list(self.downloads)
-        resumed = self.dataset(download_workers=32)
+        resumed = self.dataset(download_workers=32, prefetch_shards=3)
         cli.restore_training_data_state(state, resumed, 1, 1, self.device)
         restored = self.loader(resumed)
         for batch in expected:

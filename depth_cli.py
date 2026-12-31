@@ -401,8 +401,8 @@ def positive_download_workers(value: Any) -> int:
     return int(value)
 
 
-class _SnapshotDownloadStatus:
-    """Log operation boundaries; native snapshot_download owns live progress."""
+class _BulkDownloadStatus:
+    """Log operation boundaries; individual Hub transfers own live progress."""
     def __init__(self, repo: str, revision: str, total: int, workers: int, window: int):
         self.repo, self.revision = repo, revision
         self.total, self.workers = total, workers
@@ -411,7 +411,7 @@ class _SnapshotDownloadStatus:
         self.stream = sys.stdout
 
     def report(self, state):
-        print(f"\n[cache] snapshot {state}: source={self.repo} revision={self.revision} "
+        print(f"\n[cache] bulk {state}: source={self.repo} revision={self.revision} "
               f"selected={self.total} max_workers={self.workers} window_shards={self.window} "
               f"elapsed={time.monotonic() - self.started:.1f}s",
               file=self.stream, flush=True)
@@ -427,23 +427,20 @@ class _SnapshotDownloadStatus:
 def _cache_hub_files(files: Sequence[str], token: Optional[str],
                      download_workers: int = DEFAULT_DATASET_DOWNLOAD_WORKERS,
                      prefetch_shards: int = 0) -> List[str]:
-    """Bulk-cache exact selected shards with native Hugging Face snapshots.
+    """Drain the same bounded downloader used by streaming, without reading rows.
 
-    Bounded selections per repository/revision use the Hub's own worker pool
-    and progress bars. No outer download pool multiplies max_workers. A positive
-    lookahead selects at most N+1 files per call; zero uses a workers-sized
-    window because a download-only operation has no reader to run ahead of.
-    Existing local/Hub files are reused and results retain manifest order,
-    including duplicates. This downloads raw files without reading/tokenizing rows.
+    Zero lookahead is serial in every mode. Positive N bounds outstanding files
+    to N+1 and active transfers to min(workers, N+1). Bulk caching exhausts the
+    full selection; streaming advances only as its consumer finishes shards.
+    Pin each repository/revision once and preserve original order/duplicates.
     """
-    from glob import escape
-    from huggingface_hub import (snapshot_download, resolve_revision,
-                                 try_to_load_from_cache, constants)
+    from urllib.parse import quote
+    from huggingface_hub import resolve_revision, try_to_load_from_cache, constants
     from huggingface_hub.errors import LocalEntryNotFoundError
 
     workers = positive_download_workers(download_workers)
     lookahead = nonnegative_prefetch_shards(prefetch_shards)
-    window = lookahead + 1 if lookahead else workers
+    window = lookahead + 1
     workers = min(workers, window)
     results = [None] * len(files)
     groups = {}
@@ -458,15 +455,16 @@ def _cache_hub_files(files: Sequence[str], token: Optional[str],
         key = (reference["repo_id"], reference["revision"])
         groups.setdefault(key, []).append((index, reference["filename"]))
 
-    offline = (constants.HF_HUB_OFFLINE or any(
-        os.environ.get(key, "").upper() in {"1", "TRUE", "YES", "ON"}
-        for key in ("HF_HUB_OFFLINE", "HF_DATASETS_OFFLINE")))
     for (repo, revision), entries in groups.items():
         names = list(dict.fromkeys(name for _, name in entries))
-        # A complete existing cache needs neither a repository listing nor a
-        # tree manifest created by a previous snapshot_download invocation.
-        cached = {name: try_to_load_from_cache(repo_id=repo, filename=name,
-                    repo_type="dataset", revision=revision) for name in names}
+        # Coordinate cache checks with temporary offline probes, but do not
+        # hold a transfer gate while waiting for gated worker threads.
+        with _HUB_CACHE_GATE.transfer():
+            cached = {name: try_to_load_from_cache(repo_id=repo, filename=name,
+                        repo_type="dataset", revision=revision) for name in names}
+            offline = (constants.HF_HUB_OFFLINE or any(
+                os.environ.get(key, "").upper() in {"1", "TRUE", "YES", "ON"}
+                for key in ("HF_HUB_OFFLINE", "HF_DATASETS_OFFLINE")))
         if all(isinstance(path, str) and Path(path).is_file() for path in cached.values()):
             print(f"[cache] Reusing {len(names)} cached Parquet shards: {repo}@{revision}", flush=True)
             for index, name in entries:
@@ -476,35 +474,25 @@ def _cache_hub_files(files: Sequence[str], token: Optional[str],
             raise LocalEntryNotFoundError(
                 f"Selected dataset shards are not fully cached and offline mode is enabled: {repo}@{revision}")
 
-        options = dict(repo_id=repo, repo_type="dataset", revision=revision,
-                       max_workers=workers, token=normalize_hf_token(token))
-        with _HUB_CACHE_GATE.transfer(), _SnapshotDownloadStatus(repo, revision, len(names), workers, window):
+        with _BulkDownloadStatus(repo, revision, len(names), workers, window):
             # Resolve once so a branch update cannot change the commit between
             # the Xet attempt and its HTTP retry. The public Hub helper also
             # records the branch-to-commit ref for subsequent cache-only reads.
-            options["revision"] = resolve_revision(repo_id=repo, repo_type="dataset",
-                                                   revision=revision, token=options["token"])
-            cache_revision = getattr(options['revision'], 'resolved', options['revision'])
+            with _HUB_CACHE_GATE.transfer():
+                resolved = resolve_revision(repo_id=repo, repo_type="dataset",
+                                            revision=revision, token=normalize_hf_token(token))
+            commit = getattr(resolved, 'resolved', resolved)
+            paths = _iter_cached_shard_paths(
+                [f'hf://datasets/{repo}@{quote(commit, safe="")}/{quote(name, safe="/")}' for name in names],
+                token, prefetch_shards=lookahead, download_workers=workers)
             downloaded = {}
-            for start in range(0, len(names), window):
-                selected = names[start:start + window]
-                # Skip complete windows without another repository listing.
-                cached_window = {name: try_to_load_from_cache(repo_id=repo, filename=name,
-                    repo_type="dataset", revision=cache_revision) for name in selected}
-                if all(isinstance(path, str) and Path(path).is_file() for path in cached_window.values()):
-                    downloaded.update(cached_window)
-                    continue
-                # Literal selections, pinned once across all windows/retries.
-                # The native pool drains before retrying this window once over
-                # HTTP. Completed files stay cached; later windows never start
-                # if this window fails. No local_dir or full-corpus future queue.
-                folder = Path(_download_with_xet_fallback(snapshot_download,
-                    **options, allow_patterns=[escape(name) for name in selected]))
-                for name in selected:
-                    local = folder / name
-                    if not local.is_file():
-                        raise FileNotFoundError(f"Snapshot is missing selected dataset shard: {repo}@{revision}/{name}")
-                    downloaded[name] = str(local)
+            try:
+                for name, local in zip(names, paths):
+                    if not Path(local).is_file():
+                        raise FileNotFoundError(f"Missing selected dataset shard: {repo}@{revision}/{name}")
+                    downloaded[name] = local
+            finally:
+                paths.close()  # Cancel queued work; drain running transfers on failure.
             for index, name in entries:
                 results[index] = downloaded[name]
     return results
@@ -6557,7 +6545,7 @@ def build_parser() -> argparse.ArgumentParser:
                         help="Concurrent shard downloads for bulk caching or each prefetch iterator (default: 8; 1 is serial).")
     train_p.add_argument("--dataset-prefetch-shards", type=nonnegative_prefetch_shards, default=0,
                         help="Future Hub Parquet shards per training/tuning/validation stream (default: 0, serial). "
-                             "Bulk caching uses N+1-file snapshot windows, or a workers-sized window at 0. Schema probes stay sequential.")
+                             "The same N+1-file sliding window is used for bulk caching; 0 is serial in every mode. Schema probes stay sequential.")
     train_p.add_argument("--hf-token", type=normalize_hf_token,
                          default=normalize_hf_token(os.environ.get("HF_TOKEN")),
                          help="Hugging Face token; blank values use normal environment/cached-login lookup.")
@@ -6816,7 +6804,7 @@ def build_parser() -> argparse.ArgumentParser:
                         default=DEFAULT_DATASET_DOWNLOAD_WORKERS,
                         help="Concurrent shard downloads per bulk window or prefetch iterator (default: 8; 1 is serial).")
     eval_p.add_argument("--dataset-prefetch-shards", type=nonnegative_prefetch_shards, default=0,
-                        help="Future Hub Parquet shards per validation stream; bulk snapshot window is N+1, or workers-sized at 0. Harness tasks manage their own data.")
+                        help="Future Hub Parquet shards per validation stream; bulk uses the same N+1-file sliding window; 0 is serial. Harness tasks manage their own data.")
     eval_p.add_argument(
         "--model",
         dest="model",
@@ -6901,9 +6889,9 @@ def build_parser() -> argparse.ArgumentParser:
     cache_p.add_argument("--dataset-cache-dir", default=None)
     cache_p.add_argument("--dataset-download-workers", type=positive_download_workers,
                         default=DEFAULT_DATASET_DOWNLOAD_WORKERS,
-                        help="Concurrent shard downloads per bulk snapshot window (default: 8; 1 is serial).")
+                        help="Concurrent shard downloads through the shared bounded queue (default: 8; 1 is serial).")
     cache_p.add_argument("--dataset-prefetch-shards", type=nonnegative_prefetch_shards, default=0,
-                        help="Bound each bulk snapshot selection to N+1 files; 0 uses a workers-sized window. No tokenization or row-count pass.")
+                        help="Future shards in the shared N+1-file queue; 0 is serial. Bulk drains the full selection without tokenization or row counting.")
     cache_p.add_argument("--hf-token", type=normalize_hf_token,
                          default=normalize_hf_token(os.environ.get("HF_TOKEN")),
                          help="Hugging Face token; blank values use normal environment/cached-login lookup.")
@@ -6921,7 +6909,7 @@ def build_parser() -> argparse.ArgumentParser:
                         default=DEFAULT_DATASET_DOWNLOAD_WORKERS,
                         help="Concurrent shard downloads for bulk caching or each prefetch iterator (default: 8; 1 is serial).")
     prior_p.add_argument("--dataset-prefetch-shards", type=nonnegative_prefetch_shards, default=0,
-                        help="Future Hub Parquet shards per calibration source; bulk snapshot window is N+1, or workers-sized at 0.")
+                        help="Future Hub Parquet shards per calibration source; bulk uses the same N+1-file sliding window; 0 is serial.")
     prior_p.add_argument("--feature-layer",type=int,default=0)
     prior_p.add_argument("--scope",choices=["all","middle"],default="all")
     prior_p.add_argument("--normalization",choices=["rank_zscore","rank_cdf"],default="rank_zscore")

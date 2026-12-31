@@ -1,7 +1,6 @@
 """Offline cache regressions: python -m unittest discover -s tests -v."""
 from contextlib import redirect_stderr, redirect_stdout
 import hashlib
-import fnmatch
 import io
 import json
 import os
@@ -67,29 +66,31 @@ class DatasetCacheTests(unittest.TestCase):
 
                 downloaded_names = []
                 def download(**options):
-                    local = self.root / cli.plan_fingerprint(options['repo_id'])
-                    local.mkdir(exist_ok=True)
-                    for name in listings[options['repo_id']]:
-                        if any(fnmatch.fnmatchcase(name, pattern) for pattern in options['allow_patterns']):
-                            target = local / name
-                            target.parent.mkdir(parents=True, exist_ok=True)
-                            target.write_bytes(b"cached shard fixture; must not be read")
-                            downloaded_names.append(name)
-                    return str(local)
+                    from huggingface_hub.errors import LocalEntryNotFoundError
+                    name = options['filename']
+                    self.assertIn(name, listings[options['repo_id']])
+                    target = self.root / filename / cli.plan_fingerprint(options['repo_id']) / name
+                    if options.get('local_files_only'):
+                        if target.is_file(): return str(target)
+                        raise LocalEntryNotFoundError('fixture miss')
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    target.write_bytes(b"cached shard fixture; must not be read")
+                    downloaded_names.append(name)
+                    return str(target)
 
                 with patch.object(cli, "load_managed_stream", side_effect=load), \
                         patch("huggingface_hub.HfApi.list_repo_files", side_effect=lambda repo, **kw: listings[repo]) as listing, \
-                        patch("huggingface_hub.snapshot_download", side_effect=download) as downloads, \
+                        patch("huggingface_hub.hf_hub_download", side_effect=download), \
+                        patch("huggingface_hub.snapshot_download", side_effect=AssertionError('must use shared downloader')), \
                         patch("huggingface_hub.resolve_revision", return_value="b" * 40), \
                         patch("huggingface_hub.try_to_load_from_cache", return_value=None), \
                         patch.object(cli, "_iter_cached_parquet", unread_rows), \
                         patch.object(cli, "cache_evaluation_datasets") as evaluation:
                     output = self.command("--training-plan", str(plan_path),
                                           "--cache-train-datasets", "--dataset-cache-dir", cache_dir,
-                                          "--dataset-download-workers", "3")
+                                          "--dataset-download-workers", "3", "--dataset-prefetch-shards", "2")
                     self.assertEqual(seen, [(s["repo"], s["config"]) for s in sources])
                     self.assertEqual(len(seen), 8)
-                    self.assertEqual(downloads.call_count, sum((len(names) + 2) // 3 for names in listings.values()))
                     self.assertEqual(len(downloaded_names), sum(map(len, listings.values())))
                     self.assertEqual(output.count("row count unavailable for iterable dataset"), 3)
                     expected_code_shards = len(listings["nvidia/Nemotron-Pretraining-Code-v2"])

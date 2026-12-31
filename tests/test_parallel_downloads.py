@@ -1,4 +1,4 @@
-"""Native snapshot downloads against mocked Hub metadata/HTTP, never the network."""
+"""Shared bounded downloads against mocked Hub metadata/HTTP, never the network."""
 from contextlib import redirect_stderr, redirect_stdout
 import hashlib
 import io
@@ -16,7 +16,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import depth_cli as cli
 import huggingface_hub as hub
-from huggingface_hub import constants as hub_constants, RepoFile
+from huggingface_hub import constants as hub_constants
 from huggingface_hub.errors import LocalEntryNotFoundError
 
 XET_401 = ("File reconstruction error: CAS Client Error: 401 Unauthorized, "
@@ -35,15 +35,15 @@ class ParallelDownloadTests(unittest.TestCase):
         self.enterContext(patch.object(hub_constants, 'HF_HUB_DISABLE_XET', False))
         self.enterContext(patch.object(hub_constants, 'HF_HUB_CACHE', str(self.root / 'hub')))
         self.enterContext(patch.object(hub_constants, 'HF_HUB_DISABLE_SHARED_BLOBS', True))
+        self.enterContext(patch('huggingface_hub.snapshot_download', side_effect=AssertionError('snapshot_download must not be used')))
 
     def native_hub(self, names, *, on_get=None, xet=False):
-        """Use real snapshot, selection, worker pool, blob writes and cache refs."""
+        """Use real file transfers, the shared queue, blob writes and cache refs."""
         import httpx
         repo_info = self.enterContext(patch('huggingface_hub.HfApi.repo_info',
                             return_value=SimpleNamespace(sha='b' * 40)))
         self.enterContext(patch('huggingface_hub.HfApi.list_repo_tree',
-            side_effect=lambda **kw: iter(RepoFile(path=name, size=len(name.encode()),
-                oid=hashlib.sha256(name.encode()).hexdigest()) for name in names)))
+                                side_effect=AssertionError('No repeated repository tree listings')))
         requests = []
         lock = threading.Lock()
 
@@ -96,88 +96,102 @@ class ParallelDownloadTests(unittest.TestCase):
                     active -= 1
         requests, _ = self.native_hub(names, on_get=on_get)
         order = names[::-1] + [names[2]]
-        with patch('huggingface_hub.snapshot_download', wraps=hub.snapshot_download) as snapshot:
+        with patch.object(cli, '_iter_cached_shard_paths', wraps=cli._iter_cached_shard_paths) as shared:
             paths = cli._cache_hub_files([f'hf://datasets/example/repo/{n}' for n in order],
-                                        'fixture-token', 3)
+                                        'fixture-token', 3, prefetch_shards=2)
         self.assertEqual(peak, 3)
         self.assertEqual(active, 0)
         self.assertNotEqual(completed[0], names[0])
         self.assertEqual([Path(p).read_text() for p in paths], order)
         self.assertEqual(len([r for r in requests if r[0] == 'GET']), len(names))
-        self.assertEqual(snapshot.call_count, 3)
-        self.assertTrue(all(len(call.kwargs['allow_patterns']) <= 3 for call in snapshot.call_args_list))
-        self.assertEqual(snapshot.call_args.kwargs['max_workers'], 3)
-        self.assertNotIn('local_dir', snapshot.call_args.kwargs)
-        self.assertNotIn('tqdm_class', snapshot.call_args.kwargs)  # Preserve native aggregate bars.
+        self.assertEqual(shared.call_count, 1)
+        self.assertEqual(shared.call_args.kwargs, {'prefetch_shards': 2, 'download_workers': 3})
 
-    def test_exact_filename_filters_and_native_serial_mode(self):
+    def test_literal_filenames_and_zero_prefetch_is_serial(self):
         selected = ['code/a[1].parquet', 'code/question?.parquet', 'code/star*.parquet']
-        names = selected + ['code/a1.parquet', 'code/questionX.parquet', 'code/starXYZ.parquet',
-                            'metadata/data.parquet', 'README.md']
+        names = selected + ['code/a1.parquet', 'code/questionX.parquet', 'metadata/data.parquet']
         requests, _ = self.native_hub(names)
-        with patch('huggingface_hub.snapshot_download', wraps=hub.snapshot_download) as snapshot:
+        with patch.object(cli, 'ThreadPoolExecutor', side_effect=AssertionError('zero must be serial')):
             paths = cli._cache_hub_files([f'hf://datasets/example/repo/{n}' for n in selected],
-                                        'fixture-token', 1)
+                                        'fixture-token', 8, prefetch_shards=0)
         self.assertEqual([Path(p).read_text() for p in paths], selected)
         self.assertEqual([n for method, n in requests if method == 'GET'], selected)
-        self.assertEqual(snapshot.call_args.kwargs['max_workers'], 1)
 
-    def test_explicit_prefetch_bounds_each_native_snapshot_window(self):
+    def test_bulk_queue_slides_while_another_transfer_is_running(self):
         names = [f'{i}.parquet' for i in range(7)]
-        requests, metadata = self.native_hub(names)
-        with patch('huggingface_hub.snapshot_download', wraps=hub.snapshot_download) as snapshot:
-            result = cli._cache_hub_files([f'hf://datasets/example/repo/{name}' for name in names],
-                                          'fixture-token', 8, prefetch_shards=1)
+        second_started, third_started = threading.Event(), threading.Event()
+        lock = threading.Lock()
+        active = peak = 0
+        def on_get(name):
+            nonlocal active, peak
+            with lock:
+                active += 1
+                peak = max(peak, active)
+            try:
+                if name == names[0]:
+                    self.assertTrue(second_started.wait(10))
+                if name == names[1]:
+                    second_started.set()
+                    self.assertTrue(third_started.wait(10))
+                if name == names[2]:
+                    third_started.set()
+            finally:
+                with lock:
+                    active -= 1
+        requests, metadata = self.native_hub(names, on_get=on_get)
+        result = cli._cache_hub_files([f'hf://datasets/example/repo/{name}' for name in names],
+                                      'fixture-token', 8, prefetch_shards=1)
         self.assertEqual([Path(p).read_text() for p in result], names)
-        self.assertEqual([call.kwargs['allow_patterns'] for call in snapshot.call_args_list],
-                         [names[i:i+2] for i in range(0, 7, 2)])
-        self.assertTrue(all(call.kwargs['max_workers'] == 2 for call in snapshot.call_args_list))
+        self.assertEqual(peak, 2)
         self.assertEqual(metadata.call_count, 1)
         self.assertEqual(sum(method == 'GET' for method, _ in requests), 7)
 
-    def test_failed_window_retries_once_and_never_submits_later_windows(self):
-        names = [f'{i}.parquet' for i in range(6)]
+    def test_failed_shard_retries_once_and_stops_with_bounded_lookahead(self):
         seen = []
-        def snapshot(**kw):
-            seen.append(kw['allow_patterns'])
-            if len(seen) == 2:
-                raise RuntimeError(XET_401)
-            if len(seen) == 3:
+        def download(**kw):
+            if kw.get('local_files_only'):
+                raise LocalEntryNotFoundError('fixture miss')
+            name = kw['filename']; seen.append(name)
+            if name == '1.parquet':
+                if seen.count(name) == 1:
+                    raise RuntimeError(XET_401)
                 raise OSError('HTTP retry failed')
-            for name in kw['allow_patterns']:
-                (self.root / name).write_text(name)
-            return str(self.root)
-        with patch('huggingface_hub.snapshot_download', side_effect=snapshot), \
-                patch('huggingface_hub.resolve_revision', return_value='b' * 40), \
-                patch.object(hub_constants, 'HF_HUB_DISABLE_XET', False):
+            path = self.root / name; path.write_text(name)
+            return str(path)
+        with patch('huggingface_hub.hf_hub_download', side_effect=download), \
+                patch('huggingface_hub.resolve_revision', return_value='b' * 40):
             with self.assertRaisesRegex(OSError, 'HTTP retry failed'):
-                cli._cache_hub_files([f'hf://datasets/example/repo/{n}' for n in names], None, 8, 1)
-        self.assertEqual(seen, [names[:2], names[2:4], names[2:4]])
-        self.assertTrue((self.root / names[0]).is_file())
+                cli._cache_hub_files([f'hf://datasets/example/repo/{i}.parquet' for i in range(6)], None, 1, 1)
+        self.assertEqual(seen.count('0.parquet'), 1)
+        self.assertEqual(seen.count('1.parquet'), 2)
+        self.assertTrue(set(seen) <= {'0.parquet', '1.parquet', '2.parquet'})
+        self.assertTrue((self.root / '0.parquet').is_file())
+        self.assertFalse(any(t.name.startswith('tbolt-shard-prefetch') for t in threading.enumerate()))
 
     def test_mixed_repositories_revisions_local_files_and_duplicates(self):
-        local = self.root / 'local.parquet'
-        local.write_text('local')
+        local = self.root / 'local.parquet'; local.write_text('local')
         urls = ['hf://datasets/example/one@v1/b.parquet', str(local),
                 'https://huggingface.co/datasets/example/two/resolve/v2/a.parquet',
                 'hf://datasets/example/one@v1/a.parquet',
                 'hf://datasets/example/one@v3/c.parquet',
                 'hf://datasets/example/one@v1/b.parquet']
         calls = []
-        def snapshot(**kw):
-            calls.append((kw['repo_id'], kw['revision']))
-            folder = self.root / kw['repo_id'] / kw['revision']
-            folder.mkdir(parents=True)
-            for name in kw['allow_patterns']:
-                (folder / name).write_text(name)
-            return str(folder)
-        with patch('huggingface_hub.snapshot_download', side_effect=snapshot), \
-                patch('huggingface_hub.resolve_revision', side_effect=lambda **kw: kw['revision']):
-            paths = cli._cache_hub_files(urls, None, 32)
-        self.assertEqual(calls, [('example/one', 'v1'), ('example/two', 'v2'), ('example/one', 'v3')])
+        def download(**kw):
+            path = self.root / kw['repo_id'] / kw['revision'] / kw['filename']
+            if kw.get('local_files_only'):
+                if path.is_file(): return str(path)
+                raise LocalEntryNotFoundError('fixture miss')
+            calls.append((kw['repo_id'], kw['revision'], kw['filename']))
+            path.parent.mkdir(parents=True, exist_ok=True); path.write_text(kw['filename'])
+            return str(path)
+        with patch('huggingface_hub.hf_hub_download', side_effect=download), \
+                patch('huggingface_hub.resolve_revision', side_effect=lambda **kw: kw['revision']) as pin:
+            paths = cli._cache_hub_files(urls, None, 32, prefetch_shards=3)
+        self.assertEqual(pin.call_count, 3)
+        self.assertEqual(len(calls), 4)
         self.assertEqual([Path(p).read_text() for p in paths],
                          ['b.parquet', 'local', 'a.parquet', 'a.parquet', 'c.parquet', 'b.parquet'])
-        with patch('huggingface_hub.snapshot_download', side_effect=AssertionError('unexpected transfer')):
+        with patch('huggingface_hub.hf_hub_download', side_effect=AssertionError('unexpected transfer')):
             self.assertEqual(cli._cache_hub_files([], None, 8), [])
             self.assertEqual(cli._cache_hub_files([str(local)], None, 8), [str(local)])
             with self.assertRaisesRegex(ValueError, 'Not a supported'):
@@ -197,7 +211,7 @@ class ParallelDownloadTests(unittest.TestCase):
                     with self.assertRaises(LocalEntryNotFoundError):
                         cli._cache_hub_files(urls + ['hf://datasets/example/repo/missing.parquet'], None, 32)
 
-    def test_native_xet_failures_retry_snapshot_once_over_http(self):
+    def test_concurrent_xet_failures_retry_each_failed_shard_over_http(self):
         names = [f'{i}.parquet' for i in range(6)]
         requests, repo_info = self.native_hub(names, xet=True)
         barrier = threading.Barrier(3, timeout=10)
@@ -217,19 +231,21 @@ class ParallelDownloadTests(unittest.TestCase):
                                side_effect=lambda: not hub_constants.HF_HUB_DISABLE_XET))
         self.enterContext(patch('huggingface_hub.file_download.xet_get', side_effect=xet_download))
         log = io.StringIO()
-        with patch('huggingface_hub.snapshot_download', wraps=hub.snapshot_download) as snapshot, \
+        with patch('huggingface_hub.hf_hub_download', wraps=hub.hf_hub_download) as download, \
                 redirect_stderr(log):
             paths = cli._cache_hub_files([f'hf://datasets/example/repo/{n}' for n in names],
-                                        'fixture-token', 3)
+                                        'fixture-token', 3, prefetch_shards=2)
         self.assertEqual([Path(p).read_text() for p in paths], names)
         gets = [n for method, n in requests if method == 'GET']
         self.assertEqual(set(gets), set(names[1:]))
         self.assertEqual(len(gets), len(set(gets)))
         self.assertTrue(set(names[:3]).issubset(xet_calls))
-        self.assertEqual(snapshot.call_count, 3)  # First window, its HTTP retry, second window.
-        self.assertEqual(repo_info.call_count, 1)  # Pin once, even if a branch moves during retry.
-        self.assertEqual(snapshot.call_args_list[0].kwargs, snapshot.call_args_list[1].kwargs)
-        self.assertEqual(snapshot.call_args.kwargs['revision'].resolved, 'b' * 40)
+        self.assertEqual(repo_info.call_count, 1)
+        remote = [call.kwargs for call in download.call_args_list if not call.kwargs.get('local_files_only')]
+        self.assertTrue(all(call['revision'] == 'b' * 40 for call in remote))
+        for name in names:
+            self.assertEqual(sum(call['filename'] == name for call in remote),
+                             2 if name in xet_calls and name != names[0] else 1)
         self.assertEqual(log.getvalue().count('Retrying over HTTP'), 1)
         self.assertNotIn('fixture-token', log.getvalue())
         self.assertTrue(hub_constants.HF_HUB_DISABLE_XET)
@@ -240,16 +256,21 @@ class ParallelDownloadTests(unittest.TestCase):
                  [RuntimeError('401 Unauthorized accessing gated repository')],
                  [ssl.SSLCertVerificationError('self-signed certificate in certificate chain')]]
         for errors in cases:
+            remote = []
+            def download(**kw):
+                if kw.get('local_files_only'): raise LocalEntryNotFoundError('fixture miss')
+                remote.append(kw)
+                raise errors[len(remote)-1]
             with self.subTest(error=str(errors[-1])), \
                     patch.object(hub_constants, 'HF_HUB_DISABLE_XET', False), \
                     patch('huggingface_hub.resolve_revision', return_value='b' * 40), \
-                    patch('huggingface_hub.snapshot_download', side_effect=errors) as snapshot:
+                    patch('huggingface_hub.hf_hub_download', side_effect=download):
                 with self.assertRaises(type(errors[-1])):
                     cli._cache_hub_files(['hf://datasets/example/repo/a.parquet'], None, 4)
-                self.assertEqual(snapshot.call_count, len(errors))
+                self.assertEqual(len(remote), len(errors))
         with patch('huggingface_hub.resolve_revision', return_value='b' * 40), \
-                patch('huggingface_hub.snapshot_download', return_value=str(self.root)), \
-                self.assertRaisesRegex(FileNotFoundError, 'missing selected dataset shard'):
+                patch.object(cli, '_cached_hub_file', return_value=str(self.root / 'absent.parquet')), \
+                self.assertRaisesRegex(FileNotFoundError, 'Missing selected dataset shard'):
             cli._cache_hub_files(['hf://datasets/example/repo/absent.parquet'], None, 2)
 
     def test_invalid_worker_counts_rejected_by_every_cli(self):

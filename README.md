@@ -4083,7 +4083,7 @@ Existing evaluation JSON files are reused under `SKIP_EXISTING=1` when the check
 Both caching switches default to `0`. Enable either one independently, or both:
 
 ```bash
-CACHE_TRAIN_DATASETS=1 CACHE_EVAL_DATASETS=1 DATASET_DOWNLOAD_WORKERS=8 \
+CACHE_TRAIN_DATASETS=1 CACHE_EVAL_DATASETS=1 DATASET_DOWNLOAD_WORKERS=8 DATASET_PREFETCH_SHARDS=7 \
 DATASET_CACHE_DIR="$HOME/.cache/token-mor-datasets" \
 bash run_all_experiments.sh
 ```
@@ -4099,18 +4099,18 @@ bash run_all_experiments.sh
   loading the checkpoint, including MMLU subtasks and few-shot data loaded by
   the Harness task definitions. Validation tokenizes cached rows on demand.
 - `DATASET_DOWNLOAD_WORKERS` / `--dataset-download-workers` sets the maximum
-  concurrent **Parquet shard downloads per snapshot or prefetch iterator**,
+  concurrent **Parquet shard downloads per bounded queue**,
   default **8**. Set it to
   **1** for serial downloads. It must be a positive integer. The launcher forwards
   it to training, final evaluation, cache-only commands and BUDDY prior preparation;
   training also passes it to periodic validation and teacher-tuning loaders.
 - `DATASET_PREFETCH_SHARDS` / `--dataset-prefetch-shards` is shared by **train,
   evaluate, buddy-prior, and cache-datasets**, including periodic validation,
-  teacher tuning and all training-plan stages. For streaming, **N > 0** allows
-  the current shard plus at most N future shards; default **0** is sequential.
-  Bulk caching bounds each `snapshot_download` selection to **N+1 files** when
-  N is positive, or **DATASET_DOWNLOAD_WORKERS files** at zero. Its active
-  transfers are bounded by the smaller of the worker count and window size.
+  teacher tuning and all training-plan stages. In **every mode**, **N > 0** allows
+  the current shard plus at most N future shards; default **0** is sequential,
+  including bulk caching. The shared sliding queue holds at most **N+1 files**,
+  with at most `min(DATASET_DOWNLOAD_WORKERS, N+1)` active transfers. Setting
+  the worker count alone does not enable parallel downloads.
 - `DATASET_CACHE_DIR` selects a shared Hugging Face Datasets cache directory.
   Omit it to use `HF_DATASETS_CACHE` or the usual Hugging Face default. Hub-managed
   source blobs can still use the separate Hugging Face Hub cache.
@@ -4121,7 +4121,7 @@ The same on-demand tokenization policy applies across data-consuming modes:
 |---|---|---|
 | Training with/without a plan, teacher tuning, BUDDY calibration | As documents are consumed; no upfront token count/cache | Bounded prefetch, or explicit bulk caching first |
 | Periodic validation and final validation NLL/PPL | As the coordinator packs scoring chunks; existing distributed grouping is preserved | Same prefetch setting, or explicit bulk caching first |
-| Bulk/cache-only | None; no tokenizer/model is loaded and no rows are scanned for logging | All selected shards, in bounded native snapshot windows |
+| Bulk/cache-only | None; no tokenizer/model is loaded and no rows are scanned for logging | All selected shards, through the same bounded sliding queue |
 | Local Parquet or existing Arrow data | As rows are consumed | No remote downloads |
 
 Schema checks still read only their required first row without prefetch. Small
@@ -4163,56 +4163,53 @@ loading model weights or starting training:
 ```bash
 python depth_cli.py cache-datasets \
   --training-plan training_plans/nemotron_two_stage.json \
-  --cache-train-datasets --dataset-download-workers 32
+  --cache-train-datasets --dataset-download-workers 32 --dataset-prefetch-shards 31
 ```
 
 The equivalent launcher command is:
 
 ```bash
 TRAINING_PLAN=training_plans/nemotron_two_stage.json \
-DATASET_DOWNLOAD_WORKERS=32 \
+DATASET_DOWNLOAD_WORKERS=32 DATASET_PREFETCH_SHARDS=31 \
 CACHE_ONLY=1 CACHE_TRAIN_DATASETS=1 bash run_all_experiments.sh
 ```
 
-Bulk Parquet caching uses **`huggingface_hub.snapshot_download`**, with
-`max_workers=min(DATASET_DOWNLOAD_WORKERS, window_size)`.
+Bulk Parquet caching uses **the same `_iter_cached_shard_paths` downloader as
+streaming**, with `max_workers=min(DATASET_DOWNLOAD_WORKERS, N+1)`.
 This applies to `CACHE_ONLY=1` with a caching switch, `--cache-train-datasets`,
 `--cache-eval-datasets`, and periodic validation with `--cache-validation-datasets`.
 Both explicit training-plan `data_files` and configuration/split Parquet manifests
-use this path. Repository/revision groups are handled sequentially; the native
-snapshot downloader transfers a bounded selection within each group concurrently.
-Only after that window completes is the next window submitted. There is no
-outer download thread pool multiplying the worker limit.
+use this path. Repository/revision groups are handled sequentially. Each group
+uses one sliding queue of individual `hf_hub_download` calls; it does not call
+`snapshot_download` or repeatedly list the repository tree. When the next path
+in manifest order is ready, bulk caching records it and advances the queue
+immediately, even if another transfer is still running. Streaming advances that
+same queue after consuming the current shard's rows instead.
 
-The loader first selects the exact files for the plan/configuration/split, then
-passes their filenames as literal `allow_patterns` (escaping glob characters).
-It does **not** download every Parquet file in the repository. In particular, a
-synthetic-Code-v2-only plan still excludes metadata-only categories. The call is
-structurally equivalent to the following, with the existing one-time Xet-to-HTTP
-fallback wrapped around `snapshot_download`:
+The loader selects the exact files for the plan/configuration/split. Filenames
+are passed literally, including any glob characters. Only selected files are
+downloaded; a synthetic-Code-v2-only plan still excludes metadata-only categories.
+After grouping and pinning revisions, bulk caching drains the shared iterator:
 
 ```python
-from glob import escape
-from huggingface_hub import resolve_revision, snapshot_download
-
-revision = resolve_revision(repo_id, repo_type="dataset", revision=requested_revision, token=token)
-window_size = prefetch_shards + 1 if prefetch_shards else download_workers
-for start in range(0, len(selected_filenames), window_size):
-    window = selected_filenames[start:start + window_size]
-    snapshot_path = snapshot_download(
-        repo_id=repo_id,
-        repo_type="dataset",
-        revision=revision,
-        allow_patterns=[escape(filename) for filename in window],
-        max_workers=min(download_workers, window_size),
-        token=token,
-    )
+# Internal helper in depth_cli.py; selected_urls already contain pinned commits.
+paths = _iter_cached_shard_paths(
+    selected_urls, token,
+    prefetch_shards=prefetch_shards,
+    download_workers=download_workers,
+)
+try:
+    cached_paths = list(paths)  # No Parquet row reads or tokenization.
+finally:
+    paths.close()
 ```
 
-The implementation also skips fully cached windows and wraps each call in the
-Xet-to-HTTP retry. A failed window stops the operation before later windows start.
+Each worker checks the existing file cache first and retains the single-file
+Xet-to-HTTP retry. A failed shard stops iteration when its position is reached;
+queued work is cancelled and already running transfers finish safely. At most
+the configured lookahead can have been scheduled beyond that shard.
 The revision is resolved once per uncached group, so a branch update cannot
-change the commit between windows or during an HTTP retry. No `local_dir` is set: source files stay
+change the commit during caching or an HTTP retry. No `local_dir` is set: source files stay
 in the normal Hub blob/snapshot cache selected by `HF_HUB_CACHE` or `HF_HOME`.
 `DATASET_CACHE_DIR` continues to control Datasets preparation/manifests, not the
 Hub blob location. Fully cached selections bypass network requests, including
@@ -4224,9 +4221,9 @@ regardless of transfer completion order. Splits, sampling, packing, tokenization
 document holdouts and checkpoint data cursors are unchanged; changing only the
 worker count does not invalidate a data checkpoint or an existing prepared corpus.
 
-Native Hugging Face progress bars are left intact. With the pinned Hub dependency,
-these include file-fetch progress and aggregate download/reconstruction byte
-progress with **B/s** rates when reported by the transfer backend. Transfer bytes
+Native per-file Hugging Face/Xet progress bars are left intact, including
+download/reconstruction byte progress with **B/s** rates when reported by the
+transfer backend. There is no snapshot-level aggregate progress bar. Transfer bytes
 and reconstructed bytes are different measures, especially with Xet deduplication;
 they need not have equal totals or speeds. Byte rates may be unavailable before
 any bytes move or on cache hits. `HF_HUB_DISABLE_PROGRESS_BARS=1` hides the native
@@ -4238,7 +4235,7 @@ unset or false), for example:
 ```bash
 TQDM_POSITION=-1 python depth_cli.py cache-datasets \
   --training-plan training_plans/nemotron_two_stage.json \
-  --cache-train-datasets --dataset-download-workers 32 \
+  --cache-train-datasets --dataset-download-workers 32 --dataset-prefetch-shards 31 \
   2>&1 | tee download.log
 ```
 
@@ -4250,20 +4247,19 @@ Live file/byte progress remains available through Hugging Face's native bars.
 For example:
 
 ```text
-[cache] snapshot started: source=nvidia/Nemotron-CC-v2 revision=main selected=843 max_workers=32 window_shards=32 elapsed=0.0s
-[cache] snapshot finished: source=nvidia/Nemotron-CC-v2 revision=main selected=843 max_workers=32 window_shards=32 elapsed=900.0s
+[cache] bulk started: source=nvidia/Nemotron-CC-v2 revision=main selected=843 max_workers=32 window_shards=32 elapsed=0.0s
+[cache] bulk finished: source=nvidia/Nemotron-CC-v2 revision=main selected=843 max_workers=32 window_shards=32 elapsed=900.0s
 ```
 
 `selected` is the number of unique requested shards; `max_workers` is a configured
-limit, not a measurement of active network transfers. `window_shards` bounds each
-native snapshot selection. Hugging Face owns completion/byte counters, which
-restart for each window. Smaller windows can add metadata overhead; use a larger
-window for high-throughput bulk caching. A complete cache hit instead prints
+limit, not a measurement of active network transfers. `window_shards=N+1` bounds
+the sliding queue, including queued, downloading, and completed future files.
+Hugging Face owns each file's byte counters. A complete cache hit instead prints
 `[cache] Reusing ... cached Parquet shards`. Logs remain usable with
 `2>&1 | tee download.log`; native terminal bars can render differently in a log file.
 
 Only missing shards are downloaded. Running
-several training processes can create one native snapshot pool per process, while final evaluation
+several training processes can create a bounded download pool per process, while final evaluation
 prepares validation data on rank 0. The setting is independent of `NUM_DEVICES`,
 `EVAL_NUM_DEVICES` and DataLoader workers. Local Parquet/prepared Arrow data need
 no network download. Non-Parquet fallback builders and Harness-managed downstream
@@ -4282,14 +4278,13 @@ iterable after their shards are cached, so their completion messages report the
 number of cached shards and state that the row count is unavailable. Logging
 does not scan these datasets to count rows. Existing cached files are reused.
 
-If Xet file reconstruction returns a CAS 401 during bulk caching, the native
-snapshot window is retried **once over HTTP** with the same credentials, resolved
-commit, exact filename selection and worker count. The first native pool finishes
-before retrying. Successfully cached shards are reused; unfinished shards are
-retried. The process switches to HTTP under a lock and logs that transition once;
-the lock never surrounds network transfers. Subsequent groups use HTTP. If the
-HTTP attempt also fails, its error propagates and completed shards remain cached
-for a later run. Lazy streaming retains its single-file HTTP fallback. Ordinary
+If Xet file reconstruction returns a CAS 401, **only that shard retries once over
+HTTP**, with the same credentials, resolved commit and filename, in both bulk
+caching and streaming. Other in-flight transfers continue. Concurrent Xet
+failures each receive their own HTTP retry. The process switches to HTTP under
+a lock and logs that transition once; the lock never surrounds network transfers.
+Subsequent transfers use HTTP. If the HTTP attempt also fails, its error propagates
+and completed shards remain cached for a later run. Ordinary
 authentication errors, TLS certificate failures and unrelated errors do not trigger
 the Xet-specific retry or disable certificate verification.
 
@@ -4332,7 +4327,7 @@ python depth_cli.py train \
   order, irrespective of download completion order. Download failures propagate
   when the corresponding shard is needed. Each Xet reconstruction 401 retries
   once over HTTP, using the same credentials and pinned revision; the process
-then keeps HTTP enabled. Other errors retain their existing behavior.
+  then keeps HTTP enabled. Other errors retain their existing behavior.
 - Closing a source, reaching a token cap, or changing stages cancels queued
   work and waits for transfers already running to finish safely. No further
   shards are scheduled. A stop can therefore wait for up to the bounded window
@@ -4347,7 +4342,7 @@ then keeps HTTP enabled. Other errors retain their existing behavior.
   performs an upfront token-counting pass or builds a token cache.
 - Local Parquet, existing Arrow datasets, and older prepared token files require
   no remote prefetch. Bulk-cache flags still request the complete selection,
-  using bounded `snapshot_download` windows before data consumption. Leave the
+  draining the same bounded queue before data consumption. Leave the
   corresponding caching flag **0** to avoid downloading the entire selection.
   Setting download workers alone does not enable streaming prefetch.
 
@@ -6038,8 +6033,8 @@ and PyArrow 26.0.0.
 | --- | --- |
 | Recursive-state stabilization ablation removal | Removed the eight group-D runs from the default matrix, leaving 93 configurations: 20 comparisons and 73 T-BOLT ablations/sweeps. All retained manifest records and their order are unchanged. Full-suite dry runs preserve the 93 retained train/evaluate command pairs; separate T-BOLT, baseline and teacher selections yield 73, 20 and 35 pairs, and the removed stability filter selects no runs. Generated README tables, documented counts, shell syntax and bundle checksums pass. No model training or PDF compilation was performed. |
 | Checkpoint data continuation after bulk caching | Eleven offline regression tests check next-sample continuation through actual checkpoint serialization, long-row buffers, skipped/partitioned rows, source mixtures, shard/epoch boundaries, per-rank state collection/restoration, prepared blocks, independent teacher-tuning state, prior per-file caches and standard split manifests. The CPU AdamC/ScheduleFree+ training continuation reproduces tokens, dropout losses, model/optimizer state and scheduled accumulation exactly; explicit optimizer switching preserves the data cursor. Resume logs expose row/block cursors without advancing them. |
-| Snapshot download progress | Offline checks verify start/completion/failure messages without a periodic monitor, serial and parallel worker forwarding, cache-hit reporting, missing-selected-file detection, and one-time lazy-source notices. Native file/byte progress is not overridden. Existing download, Xet retry and checkpoint-resume checks pass. Live NVIDIA/Xet terminal rendering and throughput were not benchmarked. |
-| Native snapshot dataset downloads | Offline tests exercise the installed Hugging Face snapshot downloader, worker concurrency/limits, exact escaped filename filters, manifest order/duplicates, repository/revision grouping, serial mode, cache reuse, offline misses, revision-pinned Xet-to-HTTP retry with completed files retained, bounded failures, and unchanged lazy streaming/packed-data resume. Hub metadata and HTTP responses are simulated. Cache-command, training-plan and launcher argument checks also pass. |
+| Bulk download progress | Offline checks verify start/completion/failure messages without a periodic monitor, serial and parallel worker forwarding, cache-hit reporting, missing-selected-file detection, and one-time lazy-source notices. Native per-file/byte progress is not overridden. Existing download, Xet retry and checkpoint-resume checks pass. Live NVIDIA/Xet terminal rendering and throughput were not benchmarked. |
+| Shared bounded dataset downloads | Offline tests exercise real Hub file downloads and cache writes through the same bounded queue in bulk and streaming modes, with mocked metadata/HTTP transport. They verify sliding progress while another transfer remains active, worker/window limits, literal filenames, manifest order/duplicates, repository/revision grouping, zero-prefetch serial behavior, cache reuse, offline misses, concurrent per-shard Xet-to-HTTP retries, bounded failures and exact checkpoint continuation with changed prefetch settings. Tests reject calls to snapshot_download. Both Nemotron cache commands complete without reading rows or tokenizing; training-plan, on-demand tokenization and launcher checks pass. |
 | Distributed evaluation with preserved batches | Three offline worker processes match one-worker results for batch-sensitive and stochastic routers, causal-prefix and parallel scoring, likelihood, rolling likelihood, generation, token-capped validation, resource profiles, and a real tiny hybrid LFM2/T-BOLT model. Tests cover idle workers, partial waves, empty sources, setup/producer/worker failures, training RNG/mode/controller restoration, and one atomic final writer. Actual Harness evaluation of two local grouped tasks matches single-worker results and aggregation with two offline workers. Deterministic inputs, batch membership and scores match the preceding evaluator. Real CPU CLI runs with/without periodic validation produce identical final weights; periodic and final-checkpoint NLL agree, including a partial accumulation window. Existing ScheduleFree+ native ZeRO-1 ownership/view/resume checks pass. All 101 train/evaluate command pairs parse; GPU/NPU argument forwarding, independent final worker counts, local-rank/backend selection mocks, and evaluation protocol/batch-size cache checks pass. Live Gloo initialization was attempted but the environment prohibits its sockets. Offline process tests do not validate Gloo/NCCL/HCCL or hardware speedup; GPU/NPU smoke testing remains required. |
 | Saturating KAN budget comparisons and reduced measured-gain subset | The six additional-budget runs now use frozen, no-TGR and bilevel saturating KANs. The matrix contains 101 configurations, including 35 teacher runs and two measured-gain runs. All 101 generated training/evaluation command pairs parse. All 95 other retained configurations are unchanged. CPU checks confirm identical fitted costs within each new triplet, bounded normalized costs, frozen/no-TGR parameter behavior, and the bilevel learning rate and update cadence. Launcher dry runs verify that old power-run outputs cannot skip the renamed runs, that AUTO_RESUME selects each new run's own checkpoint, and that SKIP_EXISTING skips its completed output. README generation, shell syntax, LaTeX environment/label/reference checks and the 35-row paper-table count pass. No training convergence experiment or PDF rebuild was performed for this matrix change. |
 | ScheduleFree+ native ZeRO-1 | 22 offline tests pass; one live-Gloo test is explicitly skipped. Seven two-process offline cases match the unsharded reference for AdamC, AdamW, Muon/AdamC and Muon/AdamW, capped/uncapped rates, mixed schedules and BF16 master precision. Checks cover owner-only state, empty/unused shards, global statistics, averaged validation and failure recovery, stage-0/1 checkpoint portability and resumed updates. The KAN two-stage launcher dry run accepts stage 1 with periodic validation. A live Gloo attempt failed during process-group creation with Operation not permitted; no CUDA/NCCL, Ascend/HCCL, full-scale training or measured memory/throughput claim is made. |
